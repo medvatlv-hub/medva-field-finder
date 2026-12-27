@@ -1,0 +1,2168 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>MEDVA Field Finder v1.1 | איתור נקודות בקרה בשטח</title>
+
+  <!-- Google Fonts: Heebo & Assistant -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Heebo:wght@400;500;700;800;900&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Heebo', 'Assistant', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            medva: {
+              red: '#D9232A',
+              dark: '#991B1B',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Leaflet 1.9.4 -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Proj4js 2.11.0 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js" crossorigin="anonymous"></script>
+
+  <style>
+    :root {
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: 'Heebo', 'Assistant', system-ui, -apple-system, sans-serif;
+      overscroll-behavior: none;
+    }
+
+    #map {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: #1e293b;
+    }
+
+    .leaflet-control-scale-line {
+      background: rgba(255, 255, 255, 0.92) !important;
+      border: 2px solid #0f172a !important;
+      border-top: none !important;
+      color: #0f172a !important;
+      font-weight: 700 !important;
+      font-size: 11px !important;
+      padding: 2px 6px !important;
+      border-radius: 0 0 6px 6px;
+      direction: ltr;
+    }
+    .dark .leaflet-control-scale-line {
+      background: rgba(15, 23, 42, 0.92) !important;
+      border-color: #f8fafc !important;
+      color: #f8fafc !important;
+    }
+
+    .pt-label {
+      background: rgba(15, 23, 42, 0.9) !important;
+      color: #ffffff !important;
+      border: 1px solid rgba(255, 255, 255, 0.35) !important;
+      border-radius: 6px !important;
+      padding: 1px 5px !important;
+      font-size: 11px !important;
+      font-weight: 700 !important;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35) !important;
+      white-space: nowrap !important;
+      direction: ltr !important;
+    }
+    .pt-label::before { display: none !important; }
+    .pt-label-in {
+      background: rgba(5, 150, 105, 0.95) !important;
+      border-color: #ffffff !important;
+    }
+    .pt-label-poly {
+      background: rgba(37, 99, 235, 0.92) !important;
+      border-color: #dbeafe !important;
+      direction: rtl !important;
+    }
+
+    #bottom-sheet {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform, height;
+    }
+
+    .clean-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .clean-scroll::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.45); border-radius: 9999px; }
+
+    @keyframes gpsPulse {
+      0% { transform: scale(0.8); opacity: 0.9; }
+      70% { transform: scale(2.2); opacity: 0; }
+      100% { transform: scale(2.2); opacity: 0; }
+    }
+    .gps-pulse-ring {
+      position: absolute;
+      inset: -6px;
+      border-radius: 9999px;
+      background: rgba(37, 99, 235, 0.45);
+      animation: gpsPulse 2s ease-out infinite;
+    }
+
+    @keyframes spinSlow {
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-fast { animation: spinSlow 0.8s linear infinite; }
+
+    .manual-pin-active #map { cursor: crosshair !important; }
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 select-none">
+
+  <!-- Leaflet Map Container -->
+  <div id="map"></div>
+
+  <!-- Top Compact Status Bar -->
+  <header id="top-bar" class="fixed top-0 inset-x-0 z-30 px-2 pt-2 pointer-events-none" style="padding-top: calc(0.45rem + var(--safe-top));">
+    <div class="pointer-events-auto flex items-center justify-between gap-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-300 dark:border-slate-700 shadow-lg rounded-2xl px-2.5 py-1.5 min-h-[54px]">
+
+      <!-- Brand Logo + Active File Info -->
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="shrink-0 flex flex-col items-start leading-none" dir="ltr">
+          <svg width="84" height="24" viewBox="0 0 140 38" xmlns="http://www.w3.org/2000/svg" aria-label="MEDVA">
+            <defs>
+              <filter id="medvaShadow" x="-10%" y="-10%" width="130%" height="140%">
+                <feDropShadow dx="1.5" dy="2" stdDeviation="1.2" flood-color="#0f172a" flood-opacity="0.75" />
+              </filter>
+            </defs>
+            <text x="2" y="29" fill="#D9232A" font-family="Arial Black, Impact, Heebo, sans-serif" font-weight="900" font-size="31" letter-spacing="1.5" filter="url(#medvaShadow)">MEDVA</text>
+          </svg>
+          <span class="text-[9px] font-extrabold tracking-wide text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 rounded-full border border-slate-200 dark:border-slate-700 -mt-0.5">
+            v1.1
+          </span>
+        </div>
+
+        <div class="border-r border-slate-200 dark:border-slate-700 pr-2 min-w-0 text-xs leading-tight">
+          <div class="flex items-center gap-1.5">
+            <span id="sync-status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" title="סטטוס סנכרון"></span>
+            <span id="active-source-name" class="font-extrabold text-slate-900 dark:text-white truncate max-w-[120px] sm:max-w-[210px]">דוגמה - תל אביב</span>
+          </div>
+          <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
+            <span id="total-points-badge" class="tabular-nums">0 נקודות</span>
+            <span>•</span>
+            <span id="sync-status-label" class="truncate">מטמון מקומי</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Actions: Refresh from Drive + Sync Gear + Theme -->
+      <div class="flex items-center gap-1 shrink-0">
+        <!-- One-tap Refresh from Drive -->
+        <button id="btn-refresh-drive" type="button" class="min-h-[44px] px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1 shadow-sm active:scale-95 transition" title="רענן מ-Drive">
+          <svg id="refresh-icon" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M5.6 15A7.5 7.5 0 0018.4 9M18.4 9L20 5M5.6 15L4 19"/></svg>
+          <span class="hidden sm:inline">רענן מ-Drive</span>
+        </button>
+
+        <!-- Data & Sync Settings Button -->
+        <button id="btn-open-sync" type="button" class="min-h-[44px] min-w-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-800 dark:text-slate-100 active:scale-95 transition" title="מקור נתונים וסנכרון (Google Drive)">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15.5A3.5 3.5 0 1112 8.5a3.5 3.5 0 010 7z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 010 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        </button>
+
+        <!-- Radius Counter Badge -->
+        <button id="radius-badge-btn" type="button" class="min-h-[44px] px-2.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold flex items-center gap-1 shadow-sm active:scale-95 transition" title="בטווח הרדיוס">
+          <span id="in-radius-count" class="tabular-nums">0/0</span>
+          <span id="active-radius-label" class="tabular-nums opacity-90 text-[10px]">50מ'</span>
+        </button>
+
+        <!-- Dark Mode Toggle -->
+        <button id="theme-toggle-btn" type="button" class="w-11 h-11 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-amber-300 active:scale-95 transition" title="מצב כהה / בהיר">
+          <svg id="icon-moon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+          <svg id="icon-sun" class="w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Non-blocking GPS / Sandbox Notice -->
+    <div id="gps-notice" class="hidden pointer-events-auto mt-2 mx-0.5 bg-amber-50 dark:bg-amber-950/95 border border-amber-400 dark:border-amber-600 text-amber-950 dark:text-amber-100 rounded-xl px-3 py-2 text-xs shadow-lg flex items-start justify-between gap-2">
+      <div class="leading-snug">
+        <strong class="font-extrabold">גישת GPS חסומה או לא זמינה:</strong>
+        <span id="gps-notice-text">ניתן ללחוץ על <b>הצב מיקום ידנית</b> ולסמן על המפה או להזין קואורדינטות ITM.</span>
+      </div>
+      <button id="gps-notice-close" type="button" class="shrink-0 w-7 h-7 rounded-lg bg-amber-200/70 dark:bg-amber-800/70 font-bold flex items-center justify-center">✕</button>
+    </div>
+
+    <!-- Active Inside-Polygon Alert Banner -->
+    <div id="polygon-alert-banner" class="hidden pointer-events-auto mt-2 mx-0.5 bg-blue-700 text-white border border-blue-300 rounded-xl px-3 py-2 text-sm font-extrabold shadow-lg flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2l8 4v6c0 5.5-3.8 9.5-8 11-4.2-1.5-8-5.5-8-11V6l8-4z"/></svg>
+        <span id="polygon-alert-text" class="truncate">בתוך פוליגון: -</span>
+      </div>
+      <button id="polygon-alert-inspect" type="button" class="shrink-0 text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-lg font-bold">פרטים</button>
+    </div>
+
+    <!-- Manual Pin Mode Banner -->
+    <div id="manual-pin-banner" class="hidden pointer-events-auto mt-2 mx-0.5 bg-orange-600 text-white border border-orange-200 rounded-xl px-3 py-2 text-xs font-extrabold shadow-lg flex items-center justify-between gap-2">
+      <span>מצב קביעת מיקום ידני פעיל: לחץ על המפה להצבת נקודת המוצא</span>
+      <button id="manual-pin-cancel" type="button" class="bg-white text-orange-700 px-3 py-1 rounded-lg font-extrabold min-h-[34px]">סיום</button>
+    </div>
+  </header>
+
+  <!-- Floating Live Coordinate Readout (Top Left under bar) -->
+  <div id="coord-readout" class="fixed left-2 z-20 pointer-events-auto bg-white/92 dark:bg-slate-900/92 backdrop-blur-md border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-1.5 shadow-md text-[11px] leading-tight cursor-pointer active:scale-95 transition" style="top: calc(4.4rem + var(--safe-top));" title="לחץ להזנת קואורדינטות ידנית">
+    <div class="flex items-center gap-1.5 font-extrabold text-slate-500 dark:text-slate-400">
+      <span id="coord-source-label">ITM • ממתין</span>
+      <span class="text-blue-600 dark:text-blue-400">✎</span>
+    </div>
+    <div class="tabular-nums font-bold text-slate-900 dark:text-slate-100" dir="ltr">
+      E: <span id="readout-e">---</span> &nbsp;N: <span id="readout-n">---</span>
+    </div>
+    <div id="readout-acc-row" class="text-[10px] text-slate-600 dark:text-slate-300 tabular-nums">
+      דיוק: <span id="readout-acc">—</span>
+    </div>
+  </div>
+
+  <!-- Floating Side Controls (Right side) -->
+  <div id="side-controls" class="fixed right-2 z-20 flex flex-col gap-2" style="top: calc(4.6rem + var(--safe-top));">
+    <button id="btn-gps-locate" type="button" class="w-12 h-12 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-300 dark:border-slate-700 shadow-lg flex items-center justify-center text-blue-600 dark:text-blue-400 active:scale-95 transition" title="מרכז ל-GPS / עקוב">
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="7"/></svg>
+    </button>
+
+    <button id="btn-basemap" type="button" class="w-12 h-12 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-300 dark:border-slate-700 shadow-lg flex items-center justify-center text-slate-800 dark:text-slate-100 active:scale-95 transition" title="שכבת מפת רקע">
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+    </button>
+
+    <button id="btn-manual-pin" type="button" class="w-12 h-12 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-300 dark:border-slate-700 shadow-lg flex items-center justify-center text-orange-600 dark:text-orange-400 active:scale-95 transition" title="הצב מיקום ידנית על המפה">
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-10a6 6 0 1112 0c0 4.314-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>
+    </button>
+
+    <button id="btn-toggle-labels" type="button" class="w-12 h-12 rounded-2xl bg-blue-600 text-white border border-blue-700 shadow-lg flex items-center justify-center text-xs font-black active:scale-95 transition" title="הצג/הסתר תוויות נקודות">
+      ID
+    </button>
+
+    <button id="btn-fit-bounds" type="button" class="w-12 h-12 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-300 dark:border-slate-700 shadow-lg flex items-center justify-center text-slate-800 dark:text-slate-100 active:scale-95 transition" title="התאם זום לנקודות / רדיוס">
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg>
+    </button>
+
+    <button id="btn-open-layers" type="button" class="w-12 h-12 rounded-2xl bg-medva-red text-white border border-red-800 shadow-lg flex items-center justify-center active:scale-95 transition" title="שכבות וניהול קבצים">
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l9 5-9 5-9-5 9-5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M3 13l9 5 9-5"/><path stroke-linecap="round" stroke-linejoin="round" d="M3 17l9 5 9-5"/></svg>
+    </button>
+  </div>
+
+  <!-- Basemap Switcher Popup -->
+  <div id="basemap-popup" class="hidden fixed right-16 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-300 dark:border-slate-700 rounded-2xl shadow-2xl p-2 flex flex-col gap-1.5 min-w-[175px]" style="top: calc(7.8rem + var(--safe-top));">
+    <button data-basemap="hybrid" class="basemap-opt min-h-[44px] px-3 rounded-xl text-right text-sm font-bold flex items-center justify-between bg-blue-600 text-white">
+      <span>לוויין היברידי</span><span>✓</span>
+    </button>
+    <button data-basemap="streets" class="basemap-opt min-h-[44px] px-3 rounded-xl text-right text-sm font-bold flex items-center justify-between hover:bg-slate-100 dark:hover:bg-slate-800">
+      <span>מפה (OSM)</span><span></span>
+    </button>
+    <button data-basemap="topo" class="basemap-opt min-h-[44px] px-3 rounded-xl text-right text-sm font-bold flex items-center justify-between hover:bg-slate-100 dark:hover:bg-slate-800">
+      <span>טופוגרפית</span><span></span>
+    </button>
+  </div>
+
+  <!-- Collapsible Bottom Sheet -->
+  <section id="bottom-sheet" class="fixed inset-x-0 bottom-0 z-25 bg-white dark:bg-slate-900 border-t-2 border-slate-300 dark:border-slate-700 rounded-t-3xl shadow-[0_-8px_30px_rgba(0,0,0,0.22)] flex flex-col" style="z-index: 25; height: 260px; padding-bottom: var(--safe-bottom);">
+    <div id="sheet-handle-area" class="shrink-0 px-3 pt-2 pb-1.5 cursor-grab active:cursor-grabbing touch-none">
+      <div class="w-12 h-1.5 bg-slate-300 dark:bg-slate-600 rounded-full mx-auto mb-2"></div>
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <h2 class="text-sm font-extrabold text-slate-900 dark:text-white truncate">נקודות ופוליגונים קרובים</h2>
+          <span id="sheet-summary-pill" class="text-[11px] font-bold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 px-2 py-0.5 rounded-full tabular-nums shrink-0">0 בטווח 50 מ'</span>
+        </div>
+        <button id="btn-sheet-cycle" type="button" class="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold">
+          ▲ פתח
+        </button>
+      </div>
+    </div>
+
+    <!-- Radius Chips & Slider -->
+    <div class="shrink-0 px-3 pb-2 border-b border-slate-200 dark:border-slate-800">
+      <div class="flex items-center gap-1.5 overflow-x-auto clean-scroll pb-1.5">
+        <span class="text-xs font-extrabold text-slate-500 dark:text-slate-400 shrink-0 pl-1">רדיוס:</span>
+        <button data-radius="25" class="radius-pill shrink-0 min-h-[38px] px-3 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">25מ'</button>
+        <button data-radius="50" class="radius-pill shrink-0 min-h-[38px] px-3 rounded-xl text-xs font-extrabold border border-blue-700 bg-blue-600 text-white shadow-sm">50מ'</button>
+        <button data-radius="100" class="radius-pill shrink-0 min-h-[38px] px-3 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">100מ'</button>
+        <button data-radius="250" class="radius-pill shrink-0 min-h-[38px] px-3 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">250מ'</button>
+        <button data-radius="500" class="radius-pill shrink-0 min-h-[38px] px-3 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">500מ'</button>
+        <button data-radius="all" class="radius-pill shrink-0 min-h-[38px] px-3 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">הכל</button>
+      </div>
+      <div class="flex items-center gap-2 mt-1">
+        <div class="flex-1 flex items-center gap-2">
+          <input id="radius-slider" type="range" min="10" max="1500" step="5" value="50" class="w-full accent-blue-600" />
+          <input id="radius-custom-input" type="number" min="1" max="50000" value="50" class="w-16 h-8 text-center text-xs font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 tabular-nums" />
+        </div>
+        <button id="btn-out-of-range-mode" type="button" class="shrink-0 min-h-[34px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">
+          מצב: עמעם מחוץ לטווח
+        </button>
+      </div>
+    </div>
+
+    <!-- Search & Filter Chips -->
+    <div class="shrink-0 px-3 py-2 flex flex-col gap-1.5 border-b border-slate-200 dark:border-slate-800">
+      <div class="flex items-center gap-2">
+        <input id="search-input" type="search" placeholder="חפש לפי שם, קוד או תיאור..." class="flex-1 min-h-[42px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+        <button id="btn-quick-sync-drawer" type="button" class="shrink-0 min-h-[42px] px-3 rounded-xl bg-medva-red text-white text-xs font-extrabold shadow-sm active:scale-95">
+          + מקור נתונים
+        </button>
+      </div>
+      <div class="flex items-center gap-1.5 overflow-x-auto clean-scroll">
+        <button data-filter="all" class="filter-chip shrink-0 min-h-[32px] px-3 rounded-full text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900">הכל</button>
+        <button data-filter="point" class="filter-chip shrink-0 min-h-[32px] px-3 rounded-full text-xs font-bold bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700">נקודות</button>
+        <button data-filter="polygon" class="filter-chip shrink-0 min-h-[32px] px-3 rounded-full text-xs font-bold bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700">פוליגונים</button>
+        <button data-filter="found" class="filter-chip shrink-0 min-h-[32px] px-3 rounded-full text-xs font-bold bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700">נמצאו ✓</button>
+        <button data-filter="missing" class="filter-chip shrink-0 min-h-[32px] px-3 rounded-full text-xs font-bold bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700">לא אותרו</button>
+      </div>
+    </div>
+
+    <div id="items-list" class="flex-1 overflow-y-auto clean-scroll px-3 py-2 space-y-2"></div>
+  </section>
+
+  <!-- Target Detail & Homing Compass Modal -->
+  <div id="target-modal" class="hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div class="flex items-start justify-between gap-2 px-4 py-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span id="td-type-badge" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">נקודה</span>
+            <span id="td-layer" class="text-xs text-slate-500 dark:text-slate-400 truncate">שכבה</span>
+          </div>
+          <h3 id="td-name" class="text-xl font-black text-slate-900 dark:text-white truncate mt-0.5">—</h3>
+          <p id="td-desc" class="text-xs text-slate-600 dark:text-slate-300 truncate">—</p>
+        </div>
+        <button id="td-close" type="button" class="shrink-0 w-11 h-11 rounded-xl bg-slate-200 dark:bg-slate-700 font-bold text-lg flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="p-4 overflow-y-auto clean-scroll space-y-4">
+        <div class="flex items-center gap-4 bg-slate-900 text-white rounded-2xl p-3 shadow-inner">
+          <div class="relative w-24 h-24 shrink-0 flex items-center justify-center">
+            <svg viewBox="0 0 100 100" class="w-full h-full">
+              <circle cx="50" cy="50" r="46" fill="#0f172a" stroke="#334155" stroke-width="3" />
+              <text x="50" y="14" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="bold">N</text>
+              <text x="88" y="53" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="bold">E</text>
+              <text x="50" y="92" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="bold">S</text>
+              <text x="12" y="53" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="bold">W</text>
+              <g id="compass-arrow-group" transform="rotate(0 50 50)">
+                <polygon points="50,15 62,62 50,53 38,62" fill="#22c55e" stroke="#ffffff" stroke-width="1.5" />
+                <circle cx="50" cy="50" r="4" fill="#ffffff" />
+              </g>
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0 space-y-1">
+            <div class="text-xs text-slate-300 font-semibold">מרחק ואזימוט למטרה</div>
+            <div class="text-3xl font-black text-emerald-400 tabular-nums leading-none" id="td-distance">— מ'</div>
+            <div class="text-xs text-slate-200 font-bold tabular-nums" id="td-azimuth">אזימוט: —°</div>
+            <div class="text-xs text-amber-300 font-semibold leading-snug" id="td-offsets">—</div>
+            <button id="btn-enable-compass" type="button" class="mt-1 min-h-[34px] text-[11px] font-bold bg-slate-700 hover:bg-slate-600 px-2.5 py-1 rounded-lg">
+              🧭 הפעל מצפן חי
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center" dir="ltr">
+          <div class="bg-slate-100 dark:bg-slate-800 rounded-xl p-2 border border-slate-200 dark:border-slate-700">
+            <div class="text-[10px] font-bold text-slate-500">ITM E (X)</div>
+            <div id="td-x" class="text-xs sm:text-sm font-black tabular-nums">—</div>
+          </div>
+          <div class="bg-slate-100 dark:bg-slate-800 rounded-xl p-2 border border-slate-200 dark:border-slate-700">
+            <div class="text-[10px] font-bold text-slate-500">ITM N (Y)</div>
+            <div id="td-y" class="text-xs sm:text-sm font-black tabular-nums">—</div>
+          </div>
+          <div class="bg-slate-100 dark:bg-slate-800 rounded-xl p-2 border border-slate-200 dark:border-slate-700">
+            <div class="text-[10px] font-bold text-slate-500">Z (גובה)</div>
+            <div id="td-z" class="text-xs sm:text-sm font-black tabular-nums">—</div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="text-xs font-extrabold text-slate-600 dark:text-slate-300">סטטוס אימות בשטח:</div>
+          <div class="grid grid-cols-3 gap-2">
+            <button data-status="found" class="td-status-btn min-h-[44px] rounded-xl text-xs font-extrabold border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800">נמצאה ✓</button>
+            <button data-status="missing" class="td-status-btn min-h-[44px] rounded-xl text-xs font-extrabold border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800">לא אותרה ✗</button>
+            <button data-status="none" class="td-status-btn min-h-[44px] rounded-xl text-xs font-extrabold border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800">ללא סטטוס</button>
+          </div>
+          <textarea id="td-note" rows="2" placeholder="הערת שטח..." class="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <a id="td-gmaps" href="#" target="_blank" rel="noopener" class="min-h-[44px] rounded-xl bg-blue-600 text-white text-xs font-extrabold flex items-center justify-center shadow-sm">Google Maps</a>
+          <a id="td-waze" href="#" target="_blank" rel="noopener" class="min-h-[44px] rounded-xl bg-sky-500 text-white text-xs font-extrabold flex items-center justify-center shadow-sm">Waze</a>
+          <button id="td-copy-itm" type="button" class="min-h-[44px] rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-extrabold flex items-center justify-center shadow-sm">העתק ITM</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- NEW: Tabbed Data & Sync Drawer (Google Drive + Local/URL) -->
+  <div id="sync-drawer" class="hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div class="flex items-center justify-between px-4 py-3 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
+        <div>
+          <h3 class="text-lg font-black">מקור נתונים וסנכרון</h3>
+          <div class="text-[11px] text-slate-500 dark:text-slate-400">חיבור אוטומטי ל-Google Drive או טעינה מקומית</div>
+        </div>
+        <button id="sync-drawer-close" type="button" class="w-11 h-11 rounded-xl bg-slate-200 dark:bg-slate-700 font-bold text-lg">✕</button>
+      </div>
+
+      <!-- Tabs -->
+      <div class="grid grid-cols-2 gap-1.5 p-2 bg-slate-100 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700">
+        <button id="tab-btn-drive" type="button" class="min-h-[44px] rounded-xl text-xs sm:text-sm font-extrabold bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm border border-blue-200 dark:border-blue-800">
+          ☁ Google Drive (Apps Script)
+        </button>
+        <button id="tab-btn-local" type="button" class="min-h-[44px] rounded-xl text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300">
+          📁 קובץ מקומי / קישור ישיר
+        </button>
+      </div>
+
+      <!-- Tab Content Area -->
+      <div class="p-4 overflow-y-auto clean-scroll space-y-4">
+
+        <!-- TAB 1: Google Drive (Apps Script) -->
+        <div id="tab-panel-drive" class="space-y-3.5">
+          <div>
+            <label for="drive-url-input" class="block text-xs font-extrabold mb-1">כתובת Apps Script Web App (מסתיימת ב-<code>/exec</code>):</label>
+            <input id="drive-url-input" type="url" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec" class="w-full min-h-[46px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-mono outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+
+          <div>
+            <label for="drive-token-input" class="block text-xs font-extrabold mb-1">מפתח סודי (Token) - אופציונלי:</label>
+            <div class="flex gap-2">
+              <input id="drive-token-input" type="password" dir="ltr" placeholder="לדוגמה: mySecret123" class="flex-1 min-h-[46px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-mono outline-none focus:ring-2 focus:ring-blue-500" />
+              <button id="btn-toggle-token-vis" type="button" class="min-h-[46px] px-3 rounded-xl bg-slate-200 dark:bg-slate-700 text-xs font-bold">הצג</button>
+            </div>
+          </div>
+
+          <div class="space-y-2 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-200 dark:border-slate-700">
+            <label class="flex items-center gap-2.5 text-xs font-bold cursor-pointer min-h-[34px]">
+              <input id="chk-auto-sync" type="checkbox" checked class="w-5 h-5 accent-blue-600 shrink-0" />
+              טען אוטומטית את הקובץ העדכני ביותר בפתיחה
+            </label>
+            <label class="flex items-center gap-2.5 text-xs font-bold cursor-pointer min-h-[34px]">
+              <input id="chk-remember-file" type="checkbox" class="w-5 h-5 accent-blue-600 shrink-0" />
+              זכור את הקובץ הנבחר (במקום האחרון שהשתנה)
+            </label>
+          </div>
+
+          <button id="btn-drive-test-list" type="button" class="w-full min-h-[48px] px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold shadow-md active:scale-95 transition">
+            🔍 בדוק חיבור וטען רשימת קבצים
+          </button>
+
+          <!-- File Selector Box -->
+          <div id="drive-files-box" class="hidden space-y-2.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 p-3 rounded-2xl">
+            <div class="flex items-center justify-between text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
+              <span>קבצים שנמצאו בתיקיית Drive:</span>
+              <span id="drive-file-count" class="tabular-nums">0</span>
+            </div>
+            <select id="drive-file-select" class="w-full min-h-[46px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-emerald-400 dark:border-emerald-700 text-xs font-bold outline-none"></select>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button id="btn-drive-load-selected" type="button" class="min-h-[46px] rounded-xl bg-emerald-600 text-white text-xs font-extrabold shadow-sm active:scale-95">
+                טען קובץ נבחר
+              </button>
+              <button id="btn-drive-load-latest" type="button" class="min-h-[46px] rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-extrabold shadow-sm active:scale-95">
+                טען את הקובץ העדכני ביותר
+              </button>
+            </div>
+          </div>
+
+          <!-- Diagnostics / Error Alert Box -->
+          <div id="drive-diag-box" class="hidden rounded-2xl border p-3 text-xs space-y-2">
+            <div id="drive-diag-title" class="font-extrabold"></div>
+            <div id="drive-diag-msg" class="leading-relaxed"></div>
+            <pre id="drive-diag-raw" class="hidden max-h-28 overflow-auto p-2 rounded-lg bg-black/10 dark:bg-black/30 text-[10px] font-mono whitespace-pre-wrap break-all" dir="ltr"></pre>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button id="btn-copy-diag" type="button" class="min-h-[36px] px-3 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-[11px] font-bold">העתק פרטי אבחון</button>
+              <button id="btn-clear-drive" type="button" class="min-h-[36px] px-3 rounded-lg bg-red-600/15 text-red-700 dark:text-red-300 border border-red-400/50 text-[11px] font-bold">נקה הגדרות Drive</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Local File / Direct URL -->
+        <div id="tab-panel-local" class="hidden space-y-3.5">
+          <div id="drop-zone" class="border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-2xl p-4 text-center space-y-2 bg-slate-50 dark:bg-slate-800/40">
+            <label class="w-full min-h-[50px] px-4 rounded-2xl bg-medva-red text-white font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-95 transition">
+              <span>📁 בחר קובץ מהמכשיר (.xyz / .csv / .txt / .kml / .geojson)</span>
+              <input id="file-input" type="file" accept=".xyz,.txt,.csv,.asc,.pnt,.geojson,.json,.kml" class="hidden" />
+            </label>
+            <div class="text-[11px] text-slate-500">או גרור ושחרר קובץ לכאן (במחשב)</div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="direct-url-input" class="block text-xs font-extrabold">טעינה מקישור HTTPS ישיר (GitHub Raw / Google Sheets CSV):</label>
+            <div class="flex gap-2">
+              <input id="direct-url-input" type="url" dir="ltr" placeholder="https://raw.githubusercontent.com/.../points.xyz" class="flex-1 min-h-[46px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-mono outline-none" />
+              <button id="btn-load-direct-url" type="button" class="min-h-[46px] px-4 rounded-xl bg-blue-600 text-white text-xs font-extrabold shrink-0">טען</button>
+            </div>
+          </div>
+
+          <button id="btn-toggle-paste" type="button" class="w-full min-h-[46px] px-4 rounded-xl bg-slate-800 dark:bg-slate-700 text-white font-extrabold text-xs">
+            📋 הדבק טקסט XYZ מ-WhatsApp
+          </button>
+
+          <div id="paste-box" class="hidden bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-2xl p-3 space-y-2">
+            <textarea id="paste-textarea" rows="4" dir="ltr" placeholder="P1000,190982.419,675958.117,63.650" class="w-full p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-mono outline-none"></textarea>
+            <div class="flex justify-end gap-2">
+              <button id="btn-paste-cancel" type="button" class="min-h-[40px] px-4 rounded-xl bg-slate-200 dark:bg-slate-700 text-xs font-bold">ביטול</button>
+              <button id="btn-paste-process" type="button" class="min-h-[40px] px-4 rounded-xl bg-blue-600 text-white text-xs font-extrabold">המשך למיפוי</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <button id="btn-create-demo-here" type="button" class="min-h-[46px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shadow-sm">
+              🎯 טען נקודות לדוגמה
+            </button>
+            <button id="btn-clear-cache" type="button" class="min-h-[46px] px-3 rounded-xl bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-300 dark:border-red-800 text-xs font-extrabold">
+              🗑 נקה מטמון אופליין
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-export-csv" type="button" class="min-h-[46px] px-2 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-200 border border-blue-300 dark:border-blue-700 text-xs font-extrabold">
+              ייצוא CSV (Excel)
+            </button>
+            <button id="btn-export-xyz" type="button" class="min-h-[46px] px-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-extrabold">
+              ייצוא XYZ
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Layers Manager Modal -->
+  <div id="layers-modal" class="hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div class="flex items-center justify-between px-4 py-3 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
+        <h3 class="text-lg font-black">שכבות טעונות במכשיר</h3>
+        <button id="layers-close" type="button" class="w-11 h-11 rounded-xl bg-slate-200 dark:bg-slate-700 font-bold text-lg">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto clean-scroll space-y-3">
+        <button id="btn-layers-add-source" type="button" class="w-full min-h-[46px] rounded-2xl bg-medva-red text-white text-sm font-extrabold shadow-sm">
+          + הוסף שכבה (Drive / קובץ מקומי)
+        </button>
+        <div id="layers-list" class="space-y-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smart Column Mapping & Import Modal -->
+  <div id="import-modal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
+      <div class="flex items-center justify-between px-4 py-3 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
+        <div>
+          <h3 class="text-base sm:text-lg font-black">מיפוי עמודות וייבוא קובץ</h3>
+          <div id="imp-filename" class="text-xs text-slate-500 truncate">file.xyz</div>
+        </div>
+        <button id="imp-close" type="button" class="w-10 h-10 rounded-xl bg-slate-200 dark:bg-slate-700 font-bold text-lg">✕</button>
+      </div>
+
+      <div class="p-4 overflow-y-auto clean-scroll space-y-3 text-sm">
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <div class="sm:col-span-3">
+            <label class="block text-xs font-bold mb-1">שם השכבה:</label>
+            <input id="imp-layer-name" type="text" class="w-full min-h-[42px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold mb-1">צבע שכבה:</label>
+            <input id="imp-layer-color" type="color" value="#10b981" class="w-full h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-bold mb-1">מפריד:</label>
+            <select id="imp-delimiter" class="w-full min-h-[42px] px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold">
+              <option value="ws">רווח / טאב</option>
+              <option value=",">פסיק (,)</option>
+              <option value=";">נקודה-פסיק (;)</option>
+              <option value="\t">טאב (Tab)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold mb-1">תבנית עמודות:</label>
+            <select id="imp-preset" class="w-full min-h-[42px] px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold">
+              <option value="nxyz">Name, X (E), Y (N), Z</option>
+              <option value="nxyzd">Name, X, Y, Z, Desc</option>
+              <option value="xyz">X, Y, Z</option>
+              <option value="xyzn">X, Y, Z, Name</option>
+              <option value="xyzd">X, Y, Z, Desc</option>
+              <option value="custom">מותאם אישית</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-5 gap-1.5 bg-slate-50 dark:bg-slate-800/70 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+          <div><label class="block text-[10px] font-bold mb-0.5 text-center">שם/ID</label><select id="col-name" class="w-full h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-xs text-center"></select></div>
+          <div><label class="block text-[10px] font-bold mb-0.5 text-center">X / East</label><select id="col-x" class="w-full h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-xs text-center"></select></div>
+          <div><label class="block text-[10px] font-bold mb-0.5 text-center">Y / North</label><select id="col-y" class="w-full h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-xs text-center"></select></div>
+          <div><label class="block text-[10px] font-bold mb-0.5 text-center">Z / גובה</label><select id="col-z" class="w-full h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-xs text-center"></select></div>
+          <div><label class="block text-[10px] font-bold mb-0.5 text-center">תיאור</label><select id="col-desc" class="w-full h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-xs text-center"></select></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-bold mb-1">מערכת קואורדינטות:</label>
+            <select id="imp-crs" class="w-full min-h-[42px] px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold">
+              <option value="ITM">ITM (EPSG:2039) - רשת ישראל החדשה</option>
+              <option value="WGS84">WGS84 (EPSG:4326) - Lat/Lon</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold mb-1">מצב גאומטריה:</label>
+            <select id="imp-geom-mode" class="w-full min-h-[42px] px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold">
+              <option value="points">נקודות בלבד</option>
+              <option value="group_name">קבוצות פוליגון לפי שם/קוד</option>
+              <option value="blank_end">פוליגונים מופרדים בשורה ריקה / END</option>
+              <option value="single_poly">כל הקובץ כפוליגון אחד</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="imp-swap-warning" class="hidden bg-amber-50 dark:bg-amber-950 border border-amber-400 text-amber-900 dark:text-amber-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+          <span class="font-bold">זוהו ערכי X/Y הפוכים ביחס לרשת ITM.</span>
+          <button id="btn-swap-xy" type="button" class="shrink-0 bg-amber-600 text-white px-3 py-1.5 rounded-lg font-extrabold min-h-[36px]">החלף X/Y</button>
+        </div>
+
+        <div class="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+          <div class="bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs font-extrabold flex justify-between">
+            <span>תצוגה מקדימה (5 שורות ראשונות)</span>
+            <span id="imp-line-count" class="text-slate-500">0 שורות</span>
+          </div>
+          <div class="overflow-x-auto clean-scroll">
+            <table id="imp-preview-table" class="w-full text-[11px] font-mono text-left" dir="ltr"></table>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <label class="flex items-center gap-2 text-xs font-bold cursor-pointer">
+            <input id="imp-skip-header" type="checkbox" class="w-4 h-4 accent-blue-600" />
+            דלג על שורת כותרת
+          </label>
+          <div class="flex gap-2">
+            <button id="imp-cancel" type="button" class="min-h-[44px] px-4 rounded-xl bg-slate-200 dark:bg-slate-700 text-xs font-bold">ביטול</button>
+            <button id="imp-confirm" type="button" class="min-h-[44px] px-5 rounded-xl bg-medva-red text-white text-sm font-extrabold shadow-md">ייבא והצג במפה</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Jump-to-Coordinates Modal -->
+  <div id="coord-modal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-3xl shadow-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-black">הזנת מיקום / קפיצה לקואורדינטות</h3>
+        <button id="coord-modal-close" type="button" class="w-9 h-9 rounded-xl bg-slate-200 dark:bg-slate-700 font-bold">✕</button>
+      </div>
+      <div class="flex gap-2">
+        <button id="coord-mode-itm" type="button" class="flex-1 min-h-[38px] rounded-xl bg-blue-600 text-white text-xs font-extrabold">ITM (EPSG:2039)</button>
+        <button id="coord-mode-wgs" type="button" class="flex-1 min-h-[38px] rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold border border-slate-300 dark:border-slate-700">WGS84 (Lat/Lon)</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2" dir="ltr">
+        <div>
+          <label id="coord-label-1" class="block text-xs font-bold mb-1">E (X)</label>
+          <input id="coord-input-1" type="number" step="any" placeholder="190982" class="w-full min-h-[42px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-mono tabular-nums" />
+        </div>
+        <div>
+          <label id="coord-label-2" class="block text-xs font-bold mb-1">N (Y)</label>
+          <input id="coord-input-2" type="number" step="any" placeholder="675958" class="w-full min-h-[42px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-mono tabular-nums" />
+        </div>
+      </div>
+      <button id="coord-jump-btn" type="button" class="w-full min-h-[46px] rounded-xl bg-medva-red text-white font-extrabold text-sm shadow-md">קבע מיקום והתמקד</button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed left-1/2 -translate-x-1/2 z-[60] bg-slate-900 text-white dark:bg-white dark:text-slate-900 px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-2xl border border-slate-700 dark:border-slate-300 max-w-[90vw] text-center" style="top: calc(4.9rem + var(--safe-top));"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. SAFE STORAGE HELPERS (SANDBOXED IFRAME COMPATIBLE)
+      // ============================================================
+      const memStorage = new Map();
+      function safeGetItem(key, fallback = '') {
+        try {
+          const v = localStorage.getItem(key);
+          return v !== null ? v : (memStorage.has(key) ? memStorage.get(key) : fallback);
+        } catch (_) {
+          return memStorage.has(key) ? memStorage.get(key) : fallback;
+        }
+      }
+      function safeSetItem(key, val) {
+        memStorage.set(key, val);
+        try { localStorage.setItem(key, val); } catch (_) {}
+      }
+      function safeRemoveItem(key) {
+        memStorage.delete(key);
+        try { localStorage.removeItem(key); } catch (_) {}
+      }
+
+      // ============================================================
+      // 2. PROJ4 ITM (EPSG:2039) SETUP + FALLBACK MATH
+      // ============================================================
+      const ITM_PROJ4 = '+proj=tmerc +lat_0=31.73439361111111 +lon_0=35.20451694444445 +k=1.0000067 +x_0=219529.584 +y_0=626907.39 +ellps=GRS80 +towgs84=-24.0024,-17.1032,-17.8444,-0.33077,-1.85269,1.66969,5.4248 +units=m +no_defs';
+      const WGS_PROJ4 = '+proj=longlat +datum=WGS84 +no_defs';
+      let hasProj4 = false;
+      try {
+        if (typeof proj4 !== 'undefined') {
+          proj4.defs('EPSG:2039', ITM_PROJ4);
+          proj4.defs('EPSG:4326', WGS_PROJ4);
+          hasProj4 = true;
+        }
+      } catch (_) {}
+
+      const TM = {
+        a: 6378137.0, f: 1 / 298.257222101, k0: 1.0000067,
+        lat0: 31.73439361111111 * Math.PI / 180, lon0: 35.20451694444445 * Math.PI / 180,
+        x0: 219529.584, y0: 626907.39
+      };
+      TM.e2 = 2 * TM.f - TM.f * TM.f;
+      TM.ep2 = TM.e2 / (1 - TM.e2);
+
+      function meridionalArc(phi) {
+        const e2 = TM.e2, e4 = e2 * e2, e6 = e4 * e2;
+        return TM.a * ((1 - e2 / 4 - 3 * e4 / 64 - 5 * e6 / 256) * phi
+          - (3 * e2 / 8 + 3 * e4 / 32 + 45 * e6 / 1024) * Math.sin(2 * phi)
+          + (15 * e4 / 256 + 45 * e6 / 1024) * Math.sin(4 * phi)
+          - (35 * e6 / 3072) * Math.sin(6 * phi));
+      }
+
+      function wgsToItmFallback(lon, lat) {
+        const phi = lat * Math.PI / 180, lam = lon * Math.PI / 180;
+        const sinP = Math.sin(phi), cosP = Math.cos(phi), tanP = Math.tan(phi);
+        const N = TM.a / Math.sqrt(1 - TM.e2 * sinP * sinP);
+        const T = tanP * tanP, C = TM.ep2 * cosP * cosP, A = cosP * (lam - TM.lon0);
+        const M = meridionalArc(phi), M0 = meridionalArc(TM.lat0);
+        const E = TM.x0 + TM.k0 * N * (A + (1 - T + C) * Math.pow(A, 3) / 6 + (5 - 18 * T + T * T + 72 * C - 58 * TM.ep2) * Math.pow(A, 5) / 120);
+        const Nor = TM.y0 + TM.k0 * (M - M0 + N * tanP * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * Math.pow(A, 4) / 24 + (61 - 58 * T + T * T + 600 * C - 330 * TM.ep2) * Math.pow(A, 6) / 720));
+        return [E, Nor];
+      }
+
+      function itmToWgsFallback(E, Nor) {
+        const e1 = (1 - Math.sqrt(1 - TM.e2)) / (1 + Math.sqrt(1 - TM.e2));
+        const M0 = meridionalArc(TM.lat0), M = M0 + (Nor - TM.y0) / TM.k0;
+        const mu = M / (TM.a * (1 - TM.e2 / 4 - 3 * TM.e2 * TM.e2 / 64 - 5 * Math.pow(TM.e2, 3) / 256));
+        const phi1 = mu + (3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * Math.pow(e1, 4) / 32) * Math.sin(4 * mu) + (151 * Math.pow(e1, 3) / 96) * Math.sin(6 * mu) + (1097 * Math.pow(e1, 4) / 512) * Math.sin(8 * mu);
+        const sinP1 = Math.sin(phi1), cosP1 = Math.cos(phi1), tanP1 = Math.tan(phi1);
+        const N1 = TM.a / Math.sqrt(1 - TM.e2 * sinP1 * sinP1);
+        const T1 = tanP1 * tanP1, C1 = TM.ep2 * cosP1 * cosP1;
+        const R1 = TM.a * (1 - TM.e2) / Math.pow(1 - TM.e2 * sinP1 * sinP1, 1.5);
+        const D = (E - TM.x0) / (N1 * TM.k0);
+        const phi = phi1 - (N1 * tanP1 / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * TM.ep2) * Math.pow(D, 4) / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * TM.ep2 - 3 * C1 * C1) * Math.pow(D, 6) / 720);
+        const lam = TM.lon0 + (D - (1 + 2 * T1 + C1) * Math.pow(D, 3) / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * TM.ep2 + 24 * T1 * T1) * Math.pow(D, 5) / 120) / cosP1;
+        return [lam * 180 / Math.PI, phi * 180 / Math.PI];
+      }
+
+      function itmToWgs(e, n) {
+        if (hasProj4) {
+          try {
+            const res = proj4('EPSG:2039', 'EPSG:4326', [e, n]);
+            if (isFinite(res[0]) && isFinite(res[1])) return { lng: res[0], lat: res[1] };
+          } catch (_) {}
+        }
+        const [lng, lat] = itmToWgsFallback(e, n);
+        return { lng, lat };
+      }
+
+      function wgsToItm(lng, lat) {
+        if (hasProj4) {
+          try {
+            const res = proj4('EPSG:4326', 'EPSG:2039', [lng, lat]);
+            if (isFinite(res[0]) && isFinite(res[1])) return { e: res[0], n: res[1] };
+          } catch (_) {}
+        }
+        const [e, n] = wgsToItmFallback(lng, lat);
+        return { e, n };
+      }
+
+      // ============================================================
+      // 3. INDEXEDDB STORAGE
+      // ============================================================
+      const DB_NAME = 'medva_field_finder_v11';
+      const DB_STORE = 'layers';
+      let dbPromise = null;
+
+      function openDB() {
+        if (dbPromise) return dbPromise;
+        dbPromise = new Promise((resolve) => {
+          try {
+            const req = indexedDB.open(DB_NAME, 1);
+            req.onupgradeneeded = (ev) => {
+              const db = ev.target.result;
+              if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'id' });
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          } catch (_) { resolve(null); }
+        });
+        return dbPromise;
+      }
+
+      async function saveAllLayers() {
+        try {
+          const db = await openDB();
+          if (db) {
+            await new Promise((resolve) => {
+              const tx = db.transaction(DB_STORE, 'readwrite');
+              const store = tx.objectStore(DB_STORE);
+              store.clear();
+              state.layers.forEach((l) => store.put(l));
+              tx.oncomplete = () => resolve(true);
+              tx.onerror = () => resolve(false);
+            });
+            return;
+          }
+        } catch (_) {}
+        safeSetItem(DB_NAME + '_layers', JSON.stringify(state.layers));
+      }
+
+      async function loadAllLayers() {
+        try {
+          const db = await openDB();
+          if (db) {
+            const rows = await new Promise((resolve) => {
+              const tx = db.transaction(DB_STORE, 'readonly');
+              const req = tx.objectStore(DB_STORE).getAll();
+              req.onsuccess = () => resolve(req.result || []);
+              req.onerror = () => resolve([]);
+            });
+            if (Array.isArray(rows)) return rows;
+          }
+        } catch (_) {}
+        try {
+          const raw = safeGetItem(DB_NAME + '_layers', '');
+          return raw ? JSON.parse(raw) : [];
+        } catch (_) { return []; }
+      }
+
+      // ============================================================
+      // 4. APP STATE & DRIVE SETTINGS
+      // ============================================================
+      const KEYS = {
+        DRIVE_URL: 'medva_drive_webapp_url',
+        DRIVE_TOKEN: 'medva_drive_token',
+        AUTO_SYNC: 'medva_drive_auto_sync',
+        REMEMBER_FILE: 'medva_drive_remember_file',
+        SELECTED_FILE_ID: 'medva_drive_selected_file_id',
+        DARK: 'medva_dark'
+      };
+
+      const state = {
+        layers: [],
+        userPos: null,
+        gpsFollow: true,
+        manualPinMode: false,
+        radius: 50,
+        outOfRangeMode: 'dim',
+        showLabels: true,
+        filterType: 'all',
+        searchQuery: '',
+        activeTarget: null,
+        deviceHeading: null,
+        renderLimit: 200,
+        sheetSnap: 'half',
+        watchId: null,
+        pendingImport: null,
+        coordModalMode: 'ITM',
+        driveFiles: [],
+        lastDiagRaw: ''
+      };
+
+      let map = null, baseLayers = {}, currentBasemap = 'hybrid';
+      let userMarker = null, accuracyCircle = null, radiusCircle = null, bearingLine = null;
+      let pointsGroup = null, polygonsGroup = null;
+
+      // ============================================================
+      // 5. UTILITIES
+      // ============================================================
+      function escapeHtml(str) {
+        return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      }
+
+      let toastTimer = null;
+      function showToast(msg, duration = 2800) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
+      }
+
+      function setSyncStatus(status, labelText, sourceName) {
+        const dot = document.getElementById('sync-status-dot');
+        const lbl = document.getElementById('sync-status-label');
+        const src = document.getElementById('active-source-name');
+        if (dot) {
+          dot.className = 'w-2.5 h-2.5 rounded-full shrink-0 ' + (
+            status === 'synced' ? 'bg-emerald-500' :
+            status === 'error' ? 'bg-red-500' : 'bg-amber-500'
+          );
+        }
+        if (lbl && labelText !== undefined) lbl.textContent = labelText;
+        if (src && sourceName !== undefined) src.textContent = sourceName;
+      }
+
+      function formatBytes(bytes) {
+        if (!bytes || !isFinite(bytes)) return '';
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+      }
+
+      function formatHebrewDate(iso) {
+        if (!iso) return '';
+        try {
+          return new Date(iso).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        } catch (_) { return ''; }
+      }
+
+      function formatDist(m) {
+        if (!isFinite(m)) return '—';
+        return m >= 1000 ? (m / 1000).toFixed(2) + ' ק״מ' : m.toFixed(m < 100 ? 1 : 0) + " מ'";
+      }
+
+      function calcAzimuth(e1, n1, e2, n2) {
+        return (Math.atan2(e2 - e1, n2 - n1) * 180 / Math.PI + 360) % 360;
+      }
+
+      function azimuthToHebrewCardinal(az) {
+        const dirs = ['צפון', 'צפון-מזרח', 'מזרח', 'דרום-מזרח', 'דרום', 'דרום-מערב', 'מערב', 'צפון-מערב'];
+        return dirs[Math.round(az / 45) % 8];
+      }
+
+      function formatOffsetsHebrew(de, dn) {
+        const ew = de >= 0 ? `${Math.abs(de).toFixed(1)} מ' מזרחה` : `${Math.abs(de).toFixed(1)} מ' מערבה`;
+        const ns = dn >= 0 ? `${Math.abs(dn).toFixed(1)} מ' צפונה` : `${Math.abs(dn).toFixed(1)} מ' דרומה`;
+        return `${ew}, ${ns}`;
+      }
+
+      function pointInPolygonITM(e, n, ring) {
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const xi = ring[i].e, yi = ring[i].n, xj = ring[j].e, yj = ring[j].n;
+          if (((yi > n) !== (yj > n)) && (e < (xj - xi) * (n - yi) / ((yj - yi) || 1e-12) + xi)) inside = !inside;
+        }
+        return inside;
+      }
+
+      function closestPointOnSegment(px, py, ax, ay, bx, by) {
+        const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+        const t = Math.max(0, Math.min(1, len2 === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / len2));
+        return { e: ax + t * dx, n: ay + t * dy };
+      }
+
+      function polygonProximityITM(e, n, ring) {
+        if (!ring || ring.length < 3) return { inside: false, dist: Infinity, closest: ring[0] || { e: 0, n: 0 } };
+        const inside = pointInPolygonITM(e, n, ring);
+        let minDist = Infinity, closest = ring[0];
+        for (let i = 0; i < ring.length; i++) {
+          const c = closestPointOnSegment(e, n, ring[i].e, ring[i].n, ring[(i + 1) % ring.length].e, ring[(i + 1) % ring.length].n);
+          const d = Math.hypot(c.e - e, c.n - n);
+          if (d < minDist) { minDist = d; closest = c; }
+        }
+        return { inside, dist: inside ? 0 : minDist, closest };
+      }
+
+      function copyTextFallback(text) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.focus(); ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          return true;
+        } catch (_) { return false; }
+      }
+
+      // ============================================================
+      // 6. SMART AUTO-PARSER (DRIVE / URL / HEADERLESS P1000,X,Y,Z)
+      // ============================================================
+      function splitRow(line, delim) {
+        if (delim === 'ws') return line.trim().split(/[\s\t]+/);
+        const d = delim === '\\t' ? '\t' : delim;
+        return line.split(d).map(s => s.trim());
+      }
+
+      function detectDelimiter(sampleLines) {
+        const first = sampleLines.find(l => l.trim().length > 0 && !/^(#|\/\/)/.test(l.trim())) || '';
+        if (first.includes(',')) return ',';
+        if (first.includes(';')) return ';';
+        if (first.includes('\t')) return '\\t';
+        return 'ws';
+      }
+
+      function autoParseTextDataset(filename, rawText, sourceType = 'drive') {
+        const clean = String(rawText || '').replace(/^\uFEFF/, '');
+        const lines = clean.split(/\r?\n/);
+        const delim = detectDelimiter(lines.slice(0, 15));
+        const nonEmpty = lines.filter(l => {
+          const t = l.trim();
+          return t.length > 0 && !t.startsWith('#') && !t.startsWith('//') && !/^(end|close)$/i.test(t);
+        });
+        if (nonEmpty.length === 0) return { points: [], polygons: [] };
+
+        const firstParts = splitRow(nonEmpty[0], delim);
+        const isNum = (s) => s !== undefined && s !== '' && !isNaN(Number(s));
+        // Detect header row (all non-numeric or typical header words)
+        const hasHeader = firstParts.length >= 2 && firstParts.filter(isNum).length < 2;
+        const dataLines = hasHeader ? nonEmpty.slice(1) : nonEmpty;
+        if (dataLines.length === 0) return { points: [], polygons: [] };
+
+        const sample = splitRow(dataLines[0], delim);
+        let colName = -1, colX = 0, colY = 1, colZ = -1, colDesc = -1;
+
+        if (sample.length === 3 && isNum(sample[0]) && isNum(sample[1]) && isNum(sample[2])) {
+          // X, Y, Z
+          colX = 0; colY = 1; colZ = 2;
+        } else if (sample.length >= 4 && !isNum(sample[0]) && isNum(sample[1]) && isNum(sample[2])) {
+          // PointID, Easting (X/ITM), Northing (Y/ITM), Elevation (Z) e.g. P1000,190982.419,675958.117,63.650
+          colName = 0; colX = 1; colY = 2; colZ = 3;
+          if (sample.length >= 5) colDesc = 4;
+        } else if (sample.length >= 4 && isNum(sample[0]) && isNum(sample[1]) && isNum(sample[2]) && !isNum(sample[3])) {
+          // X, Y, Z, Name
+          colX = 0; colY = 1; colZ = 2; colName = 3;
+        } else if (sample.length === 3 && !isNum(sample[0]) && isNum(sample[1]) && isNum(sample[2])) {
+          // Name, X, Y
+          colName = 0; colX = 1; colY = 2;
+        } else if (sample.length >= 2 && isNum(sample[0]) && isNum(sample[1])) {
+          colX = 0; colY = 1;
+          if (sample.length >= 3 && isNum(sample[2])) colZ = 2;
+        }
+
+        // Check ITM Easting/Northing swap
+        const sx = Number(sample[colX]);
+        const sy = Number(sample[colY]);
+        let isWgs = false;
+        if (isFinite(sx) && isFinite(sy)) {
+          if (sx > 28 && sx < 37 && sy > 28 && sy < 37) {
+            isWgs = true;
+          } else if (sx > 350000 && sx < 850000 && sy > 100000 && sy < 350000) {
+            // Swapped Northing/Easting -> swap automatically
+            const tmp = colX; colX = colY; colY = tmp;
+          }
+        }
+
+        const points = [];
+        let autoIdx = 1;
+        for (const raw of dataLines) {
+          const parts = splitRow(raw, delim);
+          const xVal = Number(parts[colX]);
+          const yVal = Number(parts[colY]);
+          if (!isFinite(xVal) || !isFinite(yVal)) continue;
+          const zVal = colZ >= 0 ? Number(parts[colZ]) : NaN;
+          const nameVal = (colName >= 0 && parts[colName]) ? parts[colName] : `P${autoIdx++}`;
+          const descVal = (colDesc >= 0 && parts[colDesc]) ? parts.slice(colDesc).join(' ') : '';
+
+          let e, n, lat, lng;
+          if (isWgs) {
+            lng = xVal; lat = yVal;
+            if (xVal > 28 && xVal < 34 && yVal > 33 && yVal < 37) { lat = xVal; lng = yVal; }
+            const itm = wgsToItm(lng, lat);
+            e = itm.e; n = itm.n;
+          } else {
+            e = xVal; n = yVal;
+            const w = itmToWgs(e, n);
+            lat = w.lat; lng = w.lng;
+          }
+
+          points.push({
+            id: `${sourceType}_${autoIdx}_${Math.random().toString(36).slice(2, 6)}`,
+            name: nameVal, e, n, z: isFinite(zVal) ? zVal : NaN,
+            lat, lng, desc: descVal, status: 'none', note: ''
+          });
+        }
+        return { points, polygons: [] };
+      }
+
+      // ============================================================
+      // 7. GOOGLE DRIVE + APPS SCRIPT INTEGRATION
+      // ============================================================
+      function showDriveDiag(kind, title, msg, rawPreview = '') {
+        const box = document.getElementById('drive-diag-box');
+        const tEl = document.getElementById('drive-diag-title');
+        const mEl = document.getElementById('drive-diag-msg');
+        const rEl = document.getElementById('drive-diag-raw');
+        box.classList.remove('hidden');
+        const cls = kind === 'error'
+          ? 'rounded-2xl border p-3 text-xs space-y-2 bg-red-50 dark:bg-red-950/60 border-red-400 text-red-900 dark:text-red-100'
+          : kind === 'ok'
+            ? 'rounded-2xl border p-3 text-xs space-y-2 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 text-emerald-900 dark:text-emerald-100'
+            : 'rounded-2xl border p-3 text-xs space-y-2 bg-amber-50 dark:bg-amber-950/60 border-amber-400 text-amber-900 dark:text-amber-100';
+        box.className = cls;
+        tEl.textContent = title;
+        mEl.textContent = msg;
+        state.lastDiagRaw = rawPreview ? String(rawPreview).slice(0, 800) : '';
+        if (state.lastDiagRaw) {
+          rEl.textContent = state.lastDiagRaw;
+          rEl.classList.remove('hidden');
+        } else {
+          rEl.classList.add('hidden');
+        }
+      }
+
+      function saveDriveSettingsFromUI() {
+        safeSetItem(KEYS.DRIVE_URL, document.getElementById('drive-url-input').value.trim());
+        safeSetItem(KEYS.DRIVE_TOKEN, document.getElementById('drive-token-input').value.trim());
+        safeSetItem(KEYS.AUTO_SYNC, document.getElementById('chk-auto-sync').checked ? '1' : '0');
+        safeSetItem(KEYS.REMEMBER_FILE, document.getElementById('chk-remember-file').checked ? '1' : '0');
+      }
+
+      async function driveFetchJson(action, extraParams = {}) {
+        const baseUrl = safeGetItem(KEYS.DRIVE_URL, '').trim();
+        const token = safeGetItem(KEYS.DRIVE_TOKEN, '').trim();
+        if (!baseUrl) {
+          throw { type: 'no_url', title: 'לא הוגדרה כתובת Apps Script', msg: 'הזן את כתובת ה-Web App שמסתיימת ב-/exec בלשונית Google Drive.' };
+        }
+        const sep = baseUrl.includes('?') ? '&' : '?';
+        const qp = new URLSearchParams({ action, _t: String(Date.now()) });
+        if (token) qp.set('token', token);
+        Object.entries(extraParams).forEach(([k, v]) => { if (v !== undefined && v !== null) qp.set(k, String(v)); });
+        const fullUrl = baseUrl + sep + qp.toString();
+
+        let resp, text;
+        try {
+          // Simple GET with NO custom headers to avoid CORS preflight in Google Apps Script / Google Sites
+          resp = await fetch(fullUrl, { method: 'GET', redirect: 'follow' });
+          text = await resp.text();
+        } catch (err) {
+          throw {
+            type: 'network',
+            title: 'שגיאת רשת / חיבור נכשל',
+            msg: navigator.onLine
+              ? 'לא ניתן היה להתחבר ל-Apps Script. ודא שהכתובת נכונה, מסתיימת ב-/exec, ושהפריסה פתוחה לגישה.'
+              : 'אין חיבור לאינטרנט כרגע. היישום ממשיך להציג את הנתונים מהמטמון המקומי.',
+            raw: String(err && err.message ? err.message : err)
+          };
+        }
+
+        const ct = (resp.headers.get('content-type') || '').toLowerCase();
+        const trimmed = (text || '').trim();
+        if (trimmed.startsWith('<') || ct.includes('text/html')) {
+          throw {
+            type: 'html_login',
+            title: 'התקבל דף HTML / מסך התחברות במקום JSON',
+            msg: 'ה-Web App ב-Apps Script אינו פתוח לגישה ציבורית. פתח את ה-Apps Script -> Deploy -> Manage deployments, ודא ש-"Who has access" מוגדר כ-"Anyone" (כל אחד).',
+            raw: trimmed.slice(0, 400)
+          };
+        }
+
+        let json;
+        try {
+          json = JSON.parse(trimmed);
+        } catch (e) {
+          throw { type: 'bad_json', title: 'תגובה לא תקינה מהסקריפט', msg: 'התגובה אינה בפורמט JSON תקני.', raw: trimmed.slice(0, 400) };
+        }
+
+        if (!json.ok) {
+          const code = json.error || 'unknown';
+          if (code === 'unauthorized') {
+            throw { type: code, title: 'שגיאת הרשאה (Token שגוי)', msg: 'המפתח הסודי שהזנת אינו תואם למפתח המוגדר בסקריפט.', raw: trimmed.slice(0, 300) };
+          }
+          if (code === 'empty_folder') {
+            throw { type: code, title: 'התיקייה ב-Drive ריקה', msg: 'לא נמצאו קבצי .xyz, .txt, .csv, .geojson או .kml בתיקייה המוגדרת.', raw: trimmed.slice(0, 300) };
+          }
+          if (code === 'invalid_folder') {
+            throw { type: code, title: 'מזהה תיקייה לא תקין', msg: 'בדוק ש-FOLDER_ID בסקריפט הוחלף במזהה האמיתי של התיקייה ושהסקריפט מורשה לגשת אליה.', raw: trimmed.slice(0, 300) };
+          }
+          throw { type: code, title: `שגיאת שרת: ${code}`, msg: json.message || 'הסקריפט החזיר שגיאה.', raw: trimmed.slice(0, 300) };
+        }
+        return json;
+      }
+
+      async function handleDriveTestAndList() {
+        saveDriveSettingsFromUI();
+        const btn = document.getElementById('btn-drive-test-list');
+        btn.disabled = true; btn.textContent = '⏳ בודק חיבור...';
+        try {
+          const json = await driveFetchJson('list');
+          const files = Array.isArray(json.files) ? json.files : [];
+          state.driveFiles = files;
+          const sel = document.getElementById('drive-file-select');
+          const box = document.getElementById('drive-files-box');
+          document.getElementById('drive-file-count').textContent = String(files.length);
+
+          if (files.length === 0) {
+            box.classList.add('hidden');
+            showDriveDiag('warn', 'החיבור הצליח אך אין קבצים נתמכים', 'התיקייה ריקה או שאין בה קבצי XYZ/CSV/TXT/KML/GeoJSON.');
+            return;
+          }
+
+          sel.innerHTML = files.map(f => {
+            const meta = [formatBytes(f.size), formatHebrewDate(f.updatedAt)].filter(Boolean).join(' • ');
+            return `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}${meta ? ` (${meta})` : ''}</option>`;
+          }).join('');
+
+          const remembered = safeGetItem(KEYS.SELECTED_FILE_ID, '');
+          if (remembered && files.some(f => f.id === remembered)) sel.value = remembered;
+
+          box.classList.remove('hidden');
+          showDriveDiag('ok', 'החיבור ל-Google Drive תקין ✓', `נמצאו ${files.length} קבצים בתיקייה. ניתן לבחור קובץ ולטעון אותו.`);
+        } catch (err) {
+          showDriveDiag('error', err.title || 'שגיאת חיבור', err.msg || String(err), err.raw || '');
+        } finally {
+          btn.disabled = false; btn.textContent = '🔍 בדוק חיבור וטען רשימת קבצים';
+        }
+      }
+
+      async function syncFromDrive(mode = 'latest', fileId = null, silent = false) {
+        const baseUrl = safeGetItem(KEYS.DRIVE_URL, '').trim();
+        if (!baseUrl) {
+          if (!silent) {
+            openSyncDrawer('drive');
+            showToast('הגדר קישור Apps Script תחילה');
+          }
+          return false;
+        }
+        const icon = document.getElementById('refresh-icon');
+        if (icon) icon.classList.add('animate-spin-fast');
+
+        try {
+          const remember = safeGetItem(KEYS.REMEMBER_FILE, '0') === '1';
+          const savedId = safeGetItem(KEYS.SELECTED_FILE_ID, '');
+          const useFileId = fileId || (mode === 'auto' && remember && savedId ? savedId : null);
+          const action = useFileId ? 'file' : 'latest';
+          const params = useFileId ? { id: useFileId } : {};
+
+          const json = await driveFetchJson(action, params);
+          if (!json.content && json.content !== '') {
+            throw { title: 'הקובץ ריק', msg: 'הקובץ שהוחזר מ-Drive אינו מכיל תוכן.' };
+          }
+          if (fileId) safeSetItem(KEYS.SELECTED_FILE_ID, fileId);
+
+          const fname = json.fileName || 'drive_points.xyz';
+          const ext = (fname.split('.').pop() || '').toLowerCase();
+          let layer;
+          if (ext === 'geojson' || ext === 'json') {
+            layer = parseGeoJSONToLayer(fname, json.content);
+          } else if (ext === 'kml') {
+            layer = parseKMLToLayer(fname, json.content);
+          } else {
+            const parsed = autoParseTextDataset(fname, json.content, 'drive');
+            layer = {
+              id: 'layer_drive_active',
+              name: fname,
+              color: '#10b981',
+              visible: true,
+              sourceType: 'drive',
+              updatedAt: json.updatedAt || new Date().toISOString(),
+              syncedAt: new Date().toISOString(),
+              points: parsed.points,
+              polygons: parsed.polygons
+            };
+          }
+
+          if (!layer || (layer.points.length === 0 && layer.polygons.length === 0)) {
+            throw { title: 'לא נמצאו נקודות תקינות', msg: `הקובץ ${fname} נקרא אך לא זוהו בו קואורדינטות תקינות.` };
+          }
+
+          // Replace previous Drive active layer while keeping any manually imported local layers
+          state.layers = state.layers.filter(l => l.id !== 'layer_drive_active');
+          state.layers.unshift(layer);
+          await saveAllLayers();
+
+          setSyncStatus('synced', `עודכן ${formatHebrewDate(layer.syncedAt)}`, layer.name);
+          renderLayersList();
+          renderAllSpatial();
+          if (!silent) zoomToLayer(layer);
+          showToast(`עודכן מ-Drive: ${layer.points.length} נקודות`);
+          return true;
+        } catch (err) {
+          setSyncStatus('error', 'שגיאת סנכרון (מטמון פעיל)');
+          if (!silent) {
+            openSyncDrawer('drive');
+            showDriveDiag('error', err.title || 'שגיאת סנכרון', err.msg || String(err), err.raw || '');
+            showToast(err.title || 'שגיאה בטעינה מ-Drive');
+          }
+          return false;
+        } finally {
+          if (icon) icon.classList.remove('animate-spin-fast');
+        }
+      }
+
+      // ============================================================
+      // 8. GEOJSON / KML / DEMO BUILDERS
+      // ============================================================
+      function parseGeoJSONToLayer(filename, text) {
+        const gj = JSON.parse(text);
+        const feats = gj.type === 'FeatureCollection' ? gj.features : (gj.type === 'Feature' ? [gj] : [{ type: 'Feature', geometry: gj, properties: {} }]);
+        const points = [], polygons = [];
+        let i = 1;
+        for (const f of feats) {
+          if (!f.geometry) continue;
+          const props = f.properties || {};
+          const name = props.name || props.Name || props.id || props.ID || `F${i++}`;
+          const desc = props.description || props.desc || '';
+          const toPt = (coord) => {
+            const lng = coord[0], lat = coord[1], z = coord[2];
+            const itm = wgsToItm(lng, lat);
+            return { id: `gj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, name: String(name), e: itm.e, n: itm.n, z: isFinite(z) ? z : NaN, lat, lng, desc: String(desc), status: 'none', note: '' };
+          };
+          if (f.geometry.type === 'Point') points.push(toPt(f.geometry.coordinates));
+          else if (f.geometry.type === 'Polygon') polygons.push({ id: `gjp_${Date.now()}_${i}`, name: String(name), desc: String(desc), ring: f.geometry.coordinates[0].map(toPt), status: 'none', note: '' });
+          else if (f.geometry.type === 'MultiPolygon') f.geometry.coordinates.forEach((p, pi) => polygons.push({ id: `gjp_${Date.now()}_${i}_${pi}`, name: `${name} (${pi + 1})`, desc: String(desc), ring: p[0].map(toPt), status: 'none', note: '' }));
+        }
+        return { id: 'layer_drive_active', name: filename, color: '#8b5cf6', visible: true, sourceType: 'drive', syncedAt: new Date().toISOString(), points, polygons };
+      }
+
+      function parseKMLToLayer(filename, text) {
+        const doc = new DOMParser().parseFromString(text, 'text/xml');
+        const pms = Array.from(doc.getElementsByTagName('Placemark'));
+        const points = [], polygons = [];
+        pms.forEach((pm, idx) => {
+          const name = (pm.getElementsByTagName('name')[0]?.textContent || `KML-${idx + 1}`).trim();
+          const desc = (pm.getElementsByTagName('description')[0]?.textContent || '').trim();
+          const parseCoords = (str) => str.trim().split(/\s+/).map(tok => {
+            const [lng, lat, z] = tok.split(',').map(Number);
+            if (!isFinite(lng) || !isFinite(lat)) return null;
+            const itm = wgsToItm(lng, lat);
+            return { id: `kml_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, name, e: itm.e, n: itm.n, z: isFinite(z) ? z : NaN, lat, lng, desc, status: 'none', note: '' };
+          }).filter(Boolean);
+          const polyCoords = pm.getElementsByTagName('Polygon')[0]?.getElementsByTagName('coordinates')[0]?.textContent;
+          const ptCoords = pm.getElementsByTagName('Point')[0]?.getElementsByTagName('coordinates')[0]?.textContent;
+          if (polyCoords) { const ring = parseCoords(polyCoords); if (ring.length >= 3) polygons.push({ id: `kmlp_${Date.now()}_${idx}`, name, desc, ring, status: 'none', note: '' }); }
+          else if (ptCoords) points.push(...parseCoords(ptCoords));
+        });
+        return { id: 'layer_drive_active', name: filename, color: '#f97316', visible: true, sourceType: 'drive', syncedAt: new Date().toISOString(), points, polygons };
+      }
+
+      function createDemoLayer(centerE, centerN, nameLabel) {
+        const defs = [
+          { name: 'P1000', de: 14, dn: 18, z: 63.650, desc: 'יתד ברזל ראשית' },
+          { name: 'P1001', de: -28, dn: 15, z: 63.815, desc: 'בקרה קרקעית אספלט' },
+          { name: 'MH-204', de: 36, dn: -22, z: 62.940, desc: 'שוחת ביוב מרכזית' },
+          { name: 'CP-04', de: -12, dn: -38, z: 63.105, desc: 'מסמר פלדה במדרכה' },
+          { name: 'CP-05', de: 58, dn: 28, z: 64.050, desc: 'פינת קיר תמך' },
+          { name: 'CP-06', de: -66, dn: 44, z: 64.320, desc: 'יתד עץ מסומן' }
+        ];
+        const points = defs.map((d, i) => {
+          const e = centerE + d.de, n = centerN + d.dn, wgs = itmToWgs(e, n);
+          return { id: 'demo_pt_' + Date.now() + '_' + i, name: d.name, e, n, z: d.z, lat: wgs.lat, lng: wgs.lng, desc: d.desc, status: i === 0 ? 'found' : 'none', note: '' };
+        });
+        const ring = [{ de: -20, dn: -15 }, { de: 25, dn: -12 }, { de: 28, dn: 26 }, { de: -18, dn: 28 }].map(o => {
+          const e = centerE + o.de, n = centerN + o.dn, wgs = itmToWgs(e, n);
+          return { e, n, z: 63.2, lat: wgs.lat, lng: wgs.lng };
+        });
+        return {
+          id: 'layer_demo_' + Date.now(), name: nameLabel || 'דוגמה - תל אביב',
+          color: '#10b981', visible: true, sourceType: 'demo', points,
+          polygons: [{ id: 'demo_poly_' + Date.now(), name: 'חלקת דוגמה 104', desc: 'פוליגון מדידה לדוגמה', ring, status: 'none', note: '' }]
+        };
+      }
+
+      // ============================================================
+      // 9. LEAFLET MAP & RESIZE OBSERVER (FOR GOOGLE SITES IFRAME)
+      // ============================================================
+      function initMap() {
+        map = L.map('map', { preferCanvas: true, zoomControl: false, attributionControl: false, maxZoom: 22 }).setView([32.108, 34.839], 17);
+        const satBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 22 });
+        const satLabels = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 22 });
+        baseLayers = {
+          hybrid: L.layerGroup([satBase, satLabels]),
+          streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 22 }),
+          topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxNativeZoom: 17, maxZoom: 22 })
+        };
+        baseLayers.hybrid.addTo(map);
+        L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(map);
+        polygonsGroup = L.layerGroup().addTo(map);
+        pointsGroup = L.layerGroup().addTo(map);
+
+        map.on('click', (e) => {
+          document.getElementById('basemap-popup').classList.add('hidden');
+          if (state.manualPinMode) {
+            setUserPosition(e.latlng.lat, e.latlng.lng, null, 'manual', true);
+            toggleManualPinMode(false);
+            showToast('מיקום מוצא נקבע ידנית במפה');
+          }
+        });
+        map.on('dragstart', () => { state.gpsFollow = false; updateGpsFollowBtn(); });
+
+        // Handle iframe resizes cleanly
+        if (typeof ResizeObserver !== 'undefined') {
+          new ResizeObserver(() => { if (map) map.invalidateSize(); }).observe(document.getElementById('map'));
+        }
+        window.addEventListener('resize', () => { if (map) map.invalidateSize(); });
+      }
+
+      function setBasemap(key) {
+        if (!baseLayers[key] || key === currentBasemap) return;
+        map.removeLayer(baseLayers[currentBasemap]);
+        baseLayers[key].addTo(map);
+        currentBasemap = key;
+        document.querySelectorAll('.basemap-opt').forEach(btn => {
+          const isAct = btn.dataset.basemap === key;
+          btn.classList.toggle('bg-blue-600', isAct);
+          btn.classList.toggle('text-white', isAct);
+          btn.querySelector('span:last-child').textContent = isAct ? '✓' : '';
+        });
+        document.getElementById('basemap-popup').classList.add('hidden');
+      }
+
+      // ============================================================
+      // 10. USER POSITION & GPS
+      // ============================================================
+      function setUserPosition(lat, lng, accuracy, source, panMap = false) {
+        const itm = wgsToItm(lat, lng);
+        state.userPos = { lat, lng, e: itm.e, n: itm.n, accuracy: typeof accuracy === 'number' && isFinite(accuracy) ? accuracy : null, source };
+        document.getElementById('readout-e').textContent = itm.e.toFixed(2);
+        document.getElementById('readout-n').textContent = itm.n.toFixed(2);
+        document.getElementById('coord-source-label').textContent = 'ITM • ' + (source === 'gps' ? 'GPS חי' : source === 'manual' ? 'מיקום ידני' : 'מרכז דוגמה');
+        document.getElementById('readout-acc').textContent = state.userPos.accuracy !== null ? `±${state.userPos.accuracy.toFixed(1)} מ'` : 'ידני';
+
+        const userIcon = L.divIcon({
+          className: '',
+          html: `<div class="relative w-5 h-5 flex items-center justify-center"><div class="gps-pulse-ring"></div><div class="w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-md"></div></div>`,
+          iconSize: [20, 20], iconAnchor: [10, 10]
+        });
+        if (!userMarker) userMarker = L.marker([lat, lng], { icon: userIcon, zIndexOffset: 1000 }).addTo(map);
+        else userMarker.setLatLng([lat, lng]);
+
+        if (state.userPos.accuracy !== null) {
+          if (!accuracyCircle) accuracyCircle = L.circle([lat, lng], { radius: state.userPos.accuracy, color: '#3b82f6', weight: 1, fillColor: '#3b82f6', fillOpacity: 0.12, interactive: false }).addTo(map);
+          else accuracyCircle.setLatLng([lat, lng]).setRadius(state.userPos.accuracy);
+        } else if (accuracyCircle) { map.removeLayer(accuracyCircle); accuracyCircle = null; }
+
+        updateRadiusCircle();
+        if (panMap || (source === 'gps' && state.gpsFollow)) map.panTo([lat, lng], { animate: true });
+        renderAllSpatial();
+        if (state.activeTarget && !document.getElementById('target-modal').classList.contains('hidden')) refreshTargetModal();
+      }
+
+      function updateRadiusCircle() {
+        if (!state.userPos || !isFinite(state.radius)) {
+          if (radiusCircle) { map.removeLayer(radiusCircle); radiusCircle = null; }
+          return;
+        }
+        if (!radiusCircle) radiusCircle = L.circle([state.userPos.lat, state.userPos.lng], { radius: state.radius, color: '#2563eb', weight: 2.5, dashArray: '6, 5', fillColor: '#3b82f6', fillOpacity: 0.1, interactive: false }).addTo(map);
+        else radiusCircle.setLatLng([state.userPos.lat, state.userPos.lng]).setRadius(state.radius);
+      }
+
+      function startGPS() {
+        if (!navigator.geolocation) { showGpsBlockedNotice('הדפדפן אינו תומך ב-GPS. השתמש במיקום ידני.'); return; }
+        try {
+          if (state.watchId !== null) navigator.geolocation.clearWatch(state.watchId);
+          state.watchId = navigator.geolocation.watchPosition(
+            (pos) => { document.getElementById('gps-notice').classList.add('hidden'); setUserPosition(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, 'gps', false); },
+            () => { showGpsBlockedNotice('גישת GPS חסומה (ייתכן שבגלל iframe של Google Sites). ניתן להציב מיקום ידנית במפה.'); },
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 1000 }
+          );
+        } catch (_) { showGpsBlockedNotice('שירותי GPS חסומים בסביבה הנוכחית.'); }
+      }
+
+      function showGpsBlockedNotice(msg) {
+        document.getElementById('gps-notice-text').textContent = msg;
+        document.getElementById('gps-notice').classList.remove('hidden');
+      }
+
+      function toggleManualPinMode(forceVal) {
+        state.manualPinMode = typeof forceVal === 'boolean' ? forceVal : !state.manualPinMode;
+        document.body.classList.toggle('manual-pin-active', state.manualPinMode);
+        document.getElementById('manual-pin-banner').classList.toggle('hidden', !state.manualPinMode);
+        const btn = document.getElementById('btn-manual-pin');
+        btn.classList.toggle('bg-orange-600', state.manualPinMode);
+        btn.classList.toggle('text-white', state.manualPinMode);
+      }
+
+      function updateGpsFollowBtn() {
+        const btn = document.getElementById('btn-gps-locate');
+        btn.classList.toggle('bg-blue-600', state.gpsFollow);
+        btn.classList.toggle('text-white', state.gpsFollow);
+      }
+
+      // ============================================================
+      // 11. SPATIAL RENDERING
+      // ============================================================
+      function computeAllFeatures() {
+        const u = state.userPos, items = [], insidePolyNames = [];
+        let totalVisiblePoints = 0, inRadiusPoints = 0;
+
+        for (const layer of state.layers) {
+          if (!layer.visible) continue;
+          for (const pt of (layer.points || [])) {
+            totalVisiblePoints++;
+            const dist = u ? Math.hypot(pt.e - u.e, pt.n - u.n) : Infinity;
+            const az = u ? calcAzimuth(u.e, u.n, pt.e, pt.n) : 0;
+            const inRange = !isFinite(state.radius) || dist <= state.radius;
+            if (inRange) inRadiusPoints++;
+            items.push({ kind: 'point', layerId: layer.id, layerName: layer.name, layerColor: layer.color, item: pt, dist, az, inRange, inside: false });
+          }
+          for (const poly of (layer.polygons || [])) {
+            const prox = u ? polygonProximityITM(u.e, u.n, poly.ring) : { inside: false, dist: Infinity, closest: poly.ring[0] };
+            const az = (u && prox.closest) ? calcAzimuth(u.e, u.n, prox.closest.e, prox.closest.n) : 0;
+            const inRange = prox.inside || !isFinite(state.radius) || prox.dist <= state.radius;
+            if (prox.inside) insidePolyNames.push({ name: poly.name, layerId: layer.id, polyId: poly.id });
+            items.push({ kind: 'polygon', layerId: layer.id, layerName: layer.name, layerColor: layer.color, item: poly, dist: prox.dist, closest: prox.closest, az, inRange, inside: prox.inside });
+          }
+        }
+        items.sort((a, b) => a.dist - b.dist);
+        return { items, totalVisiblePoints, inRadiusPoints, insidePolyNames };
+      }
+
+      function renderAllSpatial() {
+        const { items, totalVisiblePoints, inRadiusPoints, insidePolyNames } = computeAllFeatures();
+        document.getElementById('in-radius-count').textContent = `${inRadiusPoints}/${totalVisiblePoints}`;
+        document.getElementById('total-points-badge').textContent = `${totalVisiblePoints} נקודות`;
+        document.getElementById('active-radius-label').textContent = isFinite(state.radius) ? `${state.radius}מ'` : 'הכל';
+        document.getElementById('sheet-summary-pill').textContent = `${inRadiusPoints} בטווח ${isFinite(state.radius) ? `${state.radius} מ'` : 'הכל'}`;
+
+        const primaryLayer = state.layers.find(l => l.visible) || state.layers[0];
+        if (primaryLayer) document.getElementById('active-source-name').textContent = primaryLayer.name;
+
+        const banner = document.getElementById('polygon-alert-banner');
+        if (insidePolyNames.length > 0) {
+          const first = insidePolyNames[0];
+          document.getElementById('polygon-alert-text').textContent = `בתוך פוליגון: ${first.name}`;
+          banner.classList.remove('hidden');
+          document.getElementById('polygon-alert-inspect').onclick = () => openTargetDetail('polygon', first.layerId, first.polyId);
+        } else banner.classList.add('hidden');
+
+        pointsGroup.clearLayers();
+        polygonsGroup.clearLayers();
+
+        for (const f of items) {
+          if (f.kind === 'polygon') {
+            if (state.outOfRangeMode === 'hide' && !f.inRange) continue;
+            const polyLayer = L.polygon(f.item.ring.map(v => [v.lat, v.lng]), {
+              color: f.inside ? '#2563eb' : (f.inRange ? f.layerColor : '#64748b'),
+              weight: f.inside ? 4 : (f.inRange ? 3 : 1.5),
+              fillColor: f.inside ? '#3b82f6' : f.layerColor,
+              fillOpacity: f.inside ? 0.28 : (f.inRange ? 0.16 : 0.05),
+              opacity: f.inRange ? 0.95 : 0.45
+            }).addTo(polygonsGroup);
+            if (state.showLabels && f.inRange) polyLayer.bindTooltip(escapeHtml(f.item.name), { permanent: true, direction: 'center', className: 'pt-label pt-label-poly' });
+            polyLayer.on('click', () => openTargetDetail('polygon', f.layerId, f.item.id));
+          } else {
+            if (state.outOfRangeMode === 'hide' && !f.inRange) continue;
+            const st = f.item.status || 'none';
+            let fill = st === 'found' ? '#059669' : st === 'missing' ? '#dc2626' : (f.inRange ? f.layerColor : '#94a3b8');
+            const isSelected = state.activeTarget && state.activeTarget.itemId === f.item.id;
+            const marker = L.circleMarker([f.item.lat, f.item.lng], {
+              radius: isSelected ? 10 : (f.inRange ? 7.5 : 4.5),
+              fillColor: fill,
+              color: isSelected ? '#f59e0b' : (f.inRange ? '#ffffff' : '#475569'),
+              weight: isSelected ? 3.5 : (f.inRange ? 2.2 : 1),
+              fillOpacity: f.inRange ? 0.96 : 0.35,
+              opacity: f.inRange ? 1 : 0.4
+            }).addTo(pointsGroup);
+            if (state.showLabels && (f.inRange || isSelected)) {
+              marker.bindTooltip(escapeHtml(f.item.name), { permanent: true, direction: 'top', offset: [0, -8], className: f.inRange ? 'pt-label pt-label-in' : 'pt-label' });
+            }
+            marker.on('click', () => openTargetDetail('point', f.layerId, f.item.id));
+          }
+        }
+
+        updateBearingLine();
+        const q = state.searchQuery.trim().toLowerCase();
+        const filtered = items.filter(f => {
+          if (state.outOfRangeMode === 'hide' && !f.inRange) return false;
+          if (state.filterType === 'point' && f.kind !== 'point') return false;
+          if (state.filterType === 'polygon' && f.kind !== 'polygon') return false;
+          if (state.filterType === 'found' && f.item.status !== 'found') return false;
+          if (state.filterType === 'missing' && f.item.status !== 'missing') return false;
+          if (q && !`${f.item.name || ''} ${f.item.desc || ''} ${f.layerName || ''}`.toLowerCase().includes(q)) return false;
+          return true;
+        });
+        renderBottomList(filtered);
+      }
+
+      function renderBottomList(filtered) {
+        const listEl = document.getElementById('items-list');
+        if (filtered.length === 0) {
+          listEl.innerHTML = `<div class="text-center py-8 text-xs font-bold text-slate-500">אין פריטים התואמים את הסינון הנוכחי.</div>`;
+          return;
+        }
+        const slice = filtered.slice(0, state.renderLimit);
+        listEl.innerHTML = slice.map(f => {
+          const isPoly = f.kind === 'polygon';
+          const statusBadge = f.item.status === 'found'
+            ? '<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">נמצאה ✓</span>'
+            : f.item.status === 'missing' ? '<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">לא אותרה</span>' : '';
+          const rangeCls = f.inside ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/60' : f.inRange ? 'border-emerald-400 dark:border-emerald-600 bg-white dark:bg-slate-800/90' : 'border-slate-200 dark:border-slate-700/70 bg-slate-50 dark:bg-slate-800/40 opacity-75';
+          return `<button type="button" data-kind="${f.kind}" data-layer="${escapeHtml(f.layerId)}" data-id="${escapeHtml(f.item.id)}" class="list-item-btn w-full text-right p-2.5 rounded-2xl border ${rangeCls} flex items-center justify-between gap-2 active:scale-[0.99] transition shadow-xs">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${escapeHtml(f.layerColor || '#10b981')}"></span>
+                <span class="text-sm font-black truncate text-slate-900 dark:text-white">${isPoly ? '⬟ ' : ''}${escapeHtml(f.item.name)}</span>
+                ${statusBadge}
+              </div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml(f.item.desc || f.layerName)}${!isPoly && isFinite(f.item.z) ? ` • Z: <span class="tabular-nums">${f.item.z.toFixed(2)}</span>` : ''}</div>
+            </div>
+            <div class="text-left shrink-0 pl-1" dir="ltr">
+              <div class="text-sm font-black tabular-nums ${f.inside ? 'text-blue-600 dark:text-blue-400' : (f.inRange ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500')}">${f.inside ? 'בתוך!' : formatDist(f.dist)}</div>
+              <div class="text-[10px] font-bold text-slate-500 tabular-nums">${isFinite(f.dist) ? `${Math.round(f.az)}°` : ''}</div>
+            </div>
+          </button>`;
+        }).join('') + (filtered.length > state.renderLimit ? `<button id="btn-show-more" type="button" class="w-full min-h-[44px] rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-extrabold">הצג עוד (${filtered.length - state.renderLimit})</button>` : '');
+
+        listEl.querySelectorAll('.list-item-btn').forEach(btn => btn.addEventListener('click', () => openTargetDetail(btn.dataset.kind, btn.dataset.layer, btn.dataset.id, true)));
+        const more = document.getElementById('btn-show-more');
+        if (more) more.addEventListener('click', () => { state.renderLimit += 200; renderBottomList(filtered); });
+      }
+
+      // ============================================================
+      // 12. TARGET DETAIL, COMPASS & MODALS
+      // ============================================================
+      function findTarget(kind, layerId, itemId) {
+        const layer = state.layers.find(l => l.id === layerId);
+        if (!layer) return null;
+        const item = (kind === 'polygon' ? layer.polygons : layer.points || []).find(x => x.id === itemId);
+        return item ? { layer, item, kind } : null;
+      }
+
+      function updateBearingLine() {
+        if (bearingLine) { map.removeLayer(bearingLine); bearingLine = null; }
+        if (!state.activeTarget || !state.userPos) return;
+        const t = findTarget(state.activeTarget.kind, state.activeTarget.layerId, state.activeTarget.itemId);
+        if (!t) return;
+        const targetLatLng = t.kind === 'polygon'
+          ? (() => { const w = itmToWgs(polygonProximityITM(state.userPos.e, state.userPos.n, t.item.ring).closest.e, polygonProximityITM(state.userPos.e, state.userPos.n, t.item.ring).closest.n); return [w.lat, w.lng]; })()
+          : [t.item.lat, t.item.lng];
+        bearingLine = L.polyline([[state.userPos.lat, state.userPos.lng], targetLatLng], { color: '#f59e0b', weight: 4, dashArray: '8, 7', opacity: 0.95 }).addTo(map);
+      }
+
+      function openTargetDetail(kind, layerId, itemId, panTo = false) {
+        state.activeTarget = { kind, layerId, itemId };
+        refreshTargetModal();
+        document.getElementById('target-modal').classList.remove('hidden');
+        updateBearingLine();
+        if (panTo) {
+          const t = findTarget(kind, layerId, itemId);
+          if (t) {
+            if (kind === 'point') map.panTo([t.item.lat, t.item.lng], { animate: true });
+            else if (t.item.ring.length) map.fitBounds(L.latLngBounds(t.item.ring.map(v => [v.lat, v.lng])), { padding: [60, 60] });
+          }
+        }
+        renderAllSpatial();
+      }
+
+      function refreshTargetModal() {
+        if (!state.activeTarget) return;
+        const t = findTarget(state.activeTarget.kind, state.activeTarget.layerId, state.activeTarget.itemId);
+        if (!t) return;
+        const isPoly = t.kind === 'polygon';
+        document.getElementById('td-type-badge').textContent = isPoly ? 'פוליגון' : 'נקודת בקרה';
+        document.getElementById('td-layer').textContent = t.layer.name;
+        document.getElementById('td-name').textContent = t.item.name;
+        document.getElementById('td-desc').textContent = t.item.desc || 'ללא תיאור';
+
+        let refE, refN, refZ, refLat, refLng, dist = Infinity, az = 0, inside = false;
+        if (isPoly) {
+          const prox = state.userPos ? polygonProximityITM(state.userPos.e, state.userPos.n, t.item.ring) : { inside: false, dist: Infinity, closest: t.item.ring[0] };
+          refE = prox.closest.e; refN = prox.closest.n; refZ = NaN;
+          const w = itmToWgs(refE, refN); refLat = w.lat; refLng = w.lng; dist = prox.dist; inside = prox.inside;
+        } else {
+          refE = t.item.e; refN = t.item.n; refZ = t.item.z; refLat = t.item.lat; refLng = t.item.lng;
+          if (state.userPos) dist = Math.hypot(refE - state.userPos.e, refN - state.userPos.n);
+        }
+
+        if (state.userPos) {
+          az = calcAzimuth(state.userPos.e, state.userPos.n, refE, refN);
+          document.getElementById('td-distance').textContent = inside ? 'בתוך הפוליגון!' : formatDist(dist);
+          document.getElementById('td-azimuth').textContent = `אזימוט: ${Math.round(az)}° (${azimuthToHebrewCardinal(az)})`;
+          document.getElementById('td-offsets').textContent = formatOffsetsHebrew(refE - state.userPos.e, refN - state.userPos.n);
+          const rot = state.deviceHeading !== null ? (az - state.deviceHeading + 360) % 360 : az;
+          document.getElementById('compass-arrow-group').setAttribute('transform', `rotate(${rot.toFixed(1)} 50 50)`);
+        }
+
+        document.getElementById('td-x').textContent = refE.toFixed(3);
+        document.getElementById('td-y').textContent = refN.toFixed(3);
+        document.getElementById('td-z').textContent = isFinite(refZ) ? refZ.toFixed(3) : '—';
+        document.getElementById('td-note').value = t.item.note || '';
+        document.getElementById('td-gmaps').href = `https://www.google.com/maps/search/?api=1&query=${refLat},${refLng}`;
+        document.getElementById('td-waze').href = `https://waze.com/ul?ll=${refLat},${refLng}&navigate=yes`;
+
+        const st = t.item.status || 'none';
+        document.querySelectorAll('.td-status-btn').forEach(btn => {
+          const act = btn.dataset.status === st;
+          btn.className = 'td-status-btn min-h-[44px] rounded-xl text-xs font-extrabold border ' + (
+            act && st === 'found' ? 'bg-emerald-600 text-white border-emerald-700' :
+            act && st === 'missing' ? 'bg-red-600 text-white border-red-700' :
+            act ? 'bg-slate-800 text-white border-slate-900 dark:bg-white dark:text-slate-900' :
+            'border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800'
+          );
+        });
+      }
+
+      function openSyncDrawer(tab = 'drive') {
+        document.getElementById('sync-drawer').classList.remove('hidden');
+        document.getElementById('layers-modal').classList.add('hidden');
+        const isDrive = tab === 'drive';
+        document.getElementById('tab-panel-drive').classList.toggle('hidden', !isDrive);
+        document.getElementById('tab-panel-local').classList.toggle('hidden', isDrive);
+        document.getElementById('tab-btn-drive').className = isDrive
+          ? 'min-h-[44px] rounded-xl text-xs sm:text-sm font-extrabold bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm border border-blue-200 dark:border-blue-800'
+          : 'min-h-[44px] rounded-xl text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300';
+        document.getElementById('tab-btn-local').className = !isDrive
+          ? 'min-h-[44px] rounded-xl text-xs sm:text-sm font-extrabold bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm border border-blue-200 dark:border-blue-800'
+          : 'min-h-[44px] rounded-xl text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300';
+      }
+
+      function zoomToLayer(layer) {
+        const coords = [];
+        (layer.points || []).forEach(p => coords.push([p.lat, p.lng]));
+        (layer.polygons || []).forEach(poly => (poly.ring || []).forEach(v => coords.push([v.lat, v.lng])));
+        if (coords.length > 0) map.fitBounds(L.latLngBounds(coords), { padding: [50, 50], maxZoom: 19 });
+      }
+
+      function renderLayersList() {
+        const container = document.getElementById('layers-list');
+        if (state.layers.length === 0) { container.innerHTML = '<div class="text-xs text-slate-500 text-center py-4">אין שכבות טעונות.</div>'; return; }
+        container.innerHTML = state.layers.map(l => `
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70">
+            <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+              <input type="checkbox" data-action="toggle" data-id="${escapeHtml(l.id)}" ${l.visible ? 'checked' : ''} class="w-5 h-5 accent-blue-600 shrink-0" />
+              <span class="w-3 h-3 rounded-full shrink-0" style="background:${escapeHtml(l.color)}"></span>
+              <div class="min-w-0">
+                <div class="text-sm font-extrabold truncate">${escapeHtml(l.name)}</div>
+                <div class="text-[11px] text-slate-500">${(l.points || []).length} נק' • ${(l.polygons || []).length} פוליגונים</div>
+              </div>
+            </label>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" data-action="zoom" data-id="${escapeHtml(l.id)}" class="min-h-[36px] px-2.5 rounded-xl bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-200 text-xs font-bold">זום</button>
+              <button type="button" data-action="delete" data-id="${escapeHtml(l.id)}" class="min-h-[36px] px-2.5 rounded-xl bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-200 text-xs font-bold">מחק</button>
+            </div>
+          </div>`).join('');
+        container.querySelectorAll('[data-action]').forEach(el => {
+          const id = el.dataset.id, act = el.dataset.action;
+          el.addEventListener(act === 'toggle' ? 'change' : 'click', async () => {
+            const idx = state.layers.findIndex(x => x.id === id);
+            if (idx === -1) return;
+            if (act === 'toggle') state.layers[idx].visible = el.checked;
+            else if (act === 'zoom') { zoomToLayer(state.layers[idx]); document.getElementById('layers-modal').classList.add('hidden'); }
+            else if (act === 'delete') state.layers.splice(idx, 1);
+            await saveAllLayers(); renderLayersList(); renderAllSpatial();
+          });
+        });
+      }
+
+      // Column Mapper UI for local files
+      function openImportModal(filename, rawText) {
+        const lines = rawText.split(/\r?\n/);
+        state.pendingImport = { filename, rawText, lines };
+        document.getElementById('imp-filename').textContent = filename;
+        document.getElementById('imp-layer-name').value = filename.replace(/\.[^.]+$/, '');
+        document.getElementById('imp-line-count').textContent = `${lines.filter(l => l.trim()).length} שורות`;
+        const delim = detectDelimiter(lines.slice(0, 10));
+        document.getElementById('imp-delimiter').value = delim;
+        const sample = lines.find(l => l.trim() && !/^(end|close|#)/i.test(l.trim())) || '';
+        const parts = splitRow(sample, delim);
+        const isNum = (s) => s !== undefined && s !== '' && !isNaN(Number(s));
+        let preset = (parts.length === 3 && isNum(parts[0]) && isNum(parts[1]) && isNum(parts[2])) ? 'xyz'
+          : (parts.length >= 5 && !isNum(parts[0]) && isNum(parts[1]) && isNum(parts[2])) ? 'nxyzd'
+          : (parts.length >= 4 && isNum(parts[0]) && isNum(parts[1]) && isNum(parts[2]) && !isNum(parts[3])) ? 'xyzn' : 'nxyz';
+        document.getElementById('imp-preset').value = preset;
+        ['col-name', 'col-x', 'col-y', 'col-z', 'col-desc'].forEach(id => {
+          document.getElementById(id).innerHTML = `<option value="-1">—</option>` + Array.from({ length: Math.max(6, parts.length) }, (_, i) => `<option value="${i}">עמודה ${i + 1}</option>`).join('');
+        });
+        applyPresetToSelectors(preset);
+        updateImportPreview();
+        document.getElementById('sync-drawer').classList.add('hidden');
+        document.getElementById('import-modal').classList.remove('hidden');
+      }
+
+      function applyPresetToSelectors(preset) {
+        const m = { xyz: { name: -1, x: 0, y: 1, z: 2, desc: -1 }, nxyz: { name: 0, x: 1, y: 2, z: 3, desc: -1 }, nxyzd: { name: 0, x: 1, y: 2, z: 3, desc: 4 }, xyzn: { name: 3, x: 0, y: 1, z: 2, desc: -1 }, xyzd: { name: -1, x: 0, y: 1, z: 2, desc: 3 } }[preset];
+        if (!m) return;
+        document.getElementById('col-name').value = String(m.name);
+        document.getElementById('col-x').value = String(m.x);
+        document.getElementById('col-y').value = String(m.y);
+        document.getElementById('col-z').value = String(m.z);
+        document.getElementById('col-desc').value = String(m.desc);
+      }
+
+      function updateImportPreview() {
+        if (!state.pendingImport) return;
+        const delim = document.getElementById('imp-delimiter').value;
+        const skipHeader = document.getElementById('imp-skip-header').checked;
+        const nonEmpty = state.pendingImport.lines.filter(l => l.trim() && !/^(end|close|#)/i.test(l.trim()));
+        const rows = (skipHeader ? nonEmpty.slice(1) : nonEmpty).slice(0, 5).map(l => splitRow(l, delim));
+        const maxCols = Math.max(...rows.map(r => r.length), 1);
+        document.getElementById('imp-preview-table').innerHTML =
+          `<thead><tr class="bg-slate-200 dark:bg-slate-700">${Array.from({ length: maxCols }, (_, c) => `<th class="px-2 py-1 border-r border-slate-300 dark:border-slate-600">Col ${c + 1}</th>`).join('')}</tr></thead><tbody>` +
+          rows.map(r => `<tr class="border-t border-slate-200 dark:border-slate-700">${Array.from({ length: maxCols }, (_, c) => `<td class="px-2 py-1 border-r border-slate-200 dark:border-slate-700">${escapeHtml(r[c] ?? '')}</td>`).join('')}</tr>`).join('') + '</tbody>';
+      }
+
+      async function confirmImport() {
+        if (!state.pendingImport) return;
+        const delim = document.getElementById('imp-delimiter').value;
+        const crs = document.getElementById('imp-crs').value;
+        const skipHeader = document.getElementById('imp-skip-header').checked;
+        const colName = Number(document.getElementById('col-name').value);
+        const colX = Number(document.getElementById('col-x').value);
+        const colY = Number(document.getElementById('col-y').value);
+        const colZ = Number(document.getElementById('col-z').value);
+        const colDesc = Number(document.getElementById('col-desc').value);
+        const layerName = document.getElementById('imp-layer-name').value.trim() || state.pendingImport.filename;
+        const layerColor = document.getElementById('imp-layer-color').value || '#10b981';
+
+        const points = [];
+        const lines = skipHeader ? state.pendingImport.lines.slice(1) : state.pendingImport.lines;
+        let autoIdx = 1;
+        for (const raw of lines) {
+          const trimmed = raw.trim();
+          if (!trimmed || /^(end|close|#|\/\/)/i.test(trimmed)) continue;
+          const parts = splitRow(trimmed, delim);
+          const xVal = Number(parts[colX]), yVal = Number(parts[colY]);
+          if (!isFinite(xVal) || !isFinite(yVal)) continue;
+          const zVal = colZ >= 0 ? Number(parts[colZ]) : NaN;
+          const nameVal = (colName >= 0 && parts[colName]) ? parts[colName] : `P${autoIdx++}`;
+          const descVal = (colDesc >= 0 && parts[colDesc]) ? parts.slice(colDesc).join(' ') : '';
+          let e, n, lat, lng;
+          if (crs === 'ITM') { e = xVal; n = yVal; const w = itmToWgs(e, n); lat = w.lat; lng = w.lng; }
+          else { lng = xVal; lat = yVal; const itm = wgsToItm(lng, lat); e = itm.e; n = itm.n; }
+          points.push({ id: `pt_${Date.now()}_${autoIdx}`, name: nameVal, e, n, z: isFinite(zVal) ? zVal : NaN, lat, lng, desc: descVal, status: 'none', note: '' });
+        }
+        if (points.length === 0) { showToast('לא נמצאו נקודות תקינות'); return; }
+        const layer = { id: 'layer_' + Date.now(), name: layerName, color: layerColor, visible: true, sourceType: 'local', points, polygons: [] };
+        state.layers.push(layer);
+        await saveAllLayers();
+        document.getElementById('import-modal').classList.add('hidden');
+        state.pendingImport = null;
+        setSyncStatus('offline', 'קובץ מקומי', layer.name);
+        renderLayersList(); renderAllSpatial(); zoomToLayer(layer);
+        showToast(`יובאו ${points.length} נקודות`);
+      }
+
+      function exportReport(format) {
+        const rows = [];
+        for (const l of state.layers) for (const p of (l.points || [])) {
+          rows.push({ layer: l.name, name: p.name, e: p.e.toFixed(3), n: p.n.toFixed(3), z: isFinite(p.z) ? p.z.toFixed(3) : '', desc: p.desc || '', status: p.status === 'found' ? 'נמצאה' : p.status === 'missing' ? 'לא אותרה' : '', note: p.note || '' });
+        }
+        if (rows.length === 0) { showToast('אין נקודות לייצוא'); return; }
+        const content = format === 'csv'
+          ? '\uFEFF' + ['שכבה,שם,ITM_E,ITM_N,Z,תיאור,סטטוס,הערת שטח'].concat(rows.map(r => [r.layer, r.name, r.e, r.n, r.z, r.desc, r.status, r.note].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))).join('\r\n')
+          : rows.map(r => `${r.name},${r.e},${r.n},${r.z || 0}`).join('\r\n');
+        const blob = new Blob([content], { type: format === 'csv' ? 'text/csv;charset=utf-8' : 'text/plain;charset=utf-8' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `MEDVA_export_${new Date().toISOString().slice(0, 10)}.${format}`; a.click(); URL.revokeObjectURL(a.href);
+        showToast(`קובץ ${format.toUpperCase()} הורד`);
+      }
+
+      function setSheetSnap(snap) {
+        const sheet = document.getElementById('bottom-sheet'), btn = document.getElementById('btn-sheet-cycle');
+        state.sheetSnap = snap;
+        const h = window.innerHeight;
+        if (snap === 'collapsed') { sheet.style.height = '112px'; btn.textContent = '▲ פתח'; }
+        else if (snap === 'half') { sheet.style.height = Math.min(340, Math.round(h * 0.42)) + 'px'; btn.textContent = '▲ הרחב'; }
+        else { sheet.style.height = Math.round(h * 0.78) + 'px'; btn.textContent = '▼ כווץ'; }
+      }
+
+      // ============================================================
+      // 13. EVENTS & BOOT
+      // ============================================================
+      function bindEvents() {
+        // Restore Drive inputs
+        document.getElementById('drive-url-input').value = safeGetItem(KEYS.DRIVE_URL, '');
+        document.getElementById('drive-token-input').value = safeGetItem(KEYS.DRIVE_TOKEN, '');
+        document.getElementById('chk-auto-sync').checked = safeGetItem(KEYS.AUTO_SYNC, '1') !== '0';
+        document.getElementById('chk-remember-file').checked = safeGetItem(KEYS.REMEMBER_FILE, '0') === '1';
+
+        const applyTheme = (dark) => {
+          document.documentElement.classList.toggle('dark', dark);
+          document.getElementById('icon-moon').classList.toggle('hidden', dark);
+          document.getElementById('icon-sun').classList.toggle('hidden', !dark);
+        };
+        document.getElementById('theme-toggle-btn').addEventListener('click', () => {
+          const d = !document.documentElement.classList.contains('dark');
+          applyTheme(d); safeSetItem(KEYS.DARK, d ? '1' : '0');
+        });
+        if (safeGetItem(KEYS.DARK, '0') === '1') applyTheme(true);
+
+        // Top bar buttons
+        document.getElementById('btn-refresh-drive').addEventListener('click', () => syncFromDrive('latest', null, false));
+        document.getElementById('btn-open-sync').addEventListener('click', () => openSyncDrawer('drive'));
+        document.getElementById('btn-quick-sync-drawer').addEventListener('click', () => openSyncDrawer('drive'));
+        document.getElementById('sync-drawer-close').addEventListener('click', () => document.getElementById('sync-drawer').classList.add('hidden'));
+        document.getElementById('tab-btn-drive').addEventListener('click', () => openSyncDrawer('drive'));
+        document.getElementById('tab-btn-local').addEventListener('click', () => openSyncDrawer('local'));
+
+        // Drive tab actions
+        document.getElementById('btn-toggle-token-vis').addEventListener('click', (e) => {
+          const inp = document.getElementById('drive-token-input');
+          inp.type = inp.type === 'password' ? 'text' : 'password';
+          e.currentTarget.textContent = inp.type === 'password' ? 'הצג' : 'הסתר';
+        });
+        ['drive-url-input', 'drive-token-input', 'chk-auto-sync', 'chk-remember-file'].forEach(id => {
+          document.getElementById(id).addEventListener('change', saveDriveSettingsFromUI);
+        });
+        document.getElementById('btn-drive-test-list').addEventListener('click', handleDriveTestAndList);
+        document.getElementById('btn-drive-load-selected').addEventListener('click', () => {
+          const id = document.getElementById('drive-file-select').value;
+          if (!id) { showToast('בחר קובץ מהרשימה'); return; }
+          syncFromDrive('file', id, false).then(ok => { if (ok) document.getElementById('sync-drawer').classList.add('hidden'); });
+        });
+        document.getElementById('btn-drive-load-latest').addEventListener('click', () => {
+          syncFromDrive('latest', null, false).then(ok => { if (ok) document.getElementById('sync-drawer').classList.add('hidden'); });
+        });
+        document.getElementById('btn-copy-diag').addEventListener('click', () => {
+          const txt = `${document.getElementById('drive-diag-title').textContent}\n${document.getElementById('drive-diag-msg').textContent}\n${state.lastDiagRaw}`;
+          copyTextFallback(txt); showToast('פרטי האבחון הועתקו');
+        });
+        document.getElementById('btn-clear-drive').addEventListener('click', () => {
+          [KEYS.DRIVE_URL, KEYS.DRIVE_TOKEN, KEYS.SELECTED_FILE_ID].forEach(safeRemoveItem);
+          document.getElementById('drive-url-input').value = '';
+          document.getElementById('drive-token-input').value = '';
+          document.getElementById('drive-files-box').classList.add('hidden');
+          document.getElementById('drive-diag-box').classList.add('hidden');
+          showToast('הגדרות Google Drive נוקו');
+        });
+
+        // Local tab actions
+        document.getElementById('file-input').addEventListener('change', (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const text = String(reader.result || '').replace(/^\uFEFF/, '');
+            const ext = (f.name.split('.').pop() || '').toLowerCase();
+            if (ext === 'geojson' || ext === 'json') {
+              const l = parseGeoJSONToLayer(f.name, text); l.id = 'layer_' + Date.now();
+              state.layers.push(l); saveAllLayers(); renderLayersList(); renderAllSpatial(); zoomToLayer(l);
+              document.getElementById('sync-drawer').classList.add('hidden');
+            } else if (ext === 'kml') {
+              const l = parseKMLToLayer(f.name, text); l.id = 'layer_' + Date.now();
+              state.layers.push(l); saveAllLayers(); renderLayersList(); renderAllSpatial(); zoomToLayer(l);
+              document.getElementById('sync-drawer').classList.add('hidden');
+            } else openImportModal(f.name, text);
+          };
+          reader.readAsText(f, 'utf-8');
+          e.target.value = '';
+        });
+
+        document.getElementById('btn-load-direct-url').addEventListener('click', async () => {
+          const url = document.getElementById('direct-url-input').value.trim();
+          if (!url) { showToast('הזן קישור HTTPS'); return; }
+          try {
+            const resp = await fetch(url, { redirect: 'follow' });
+            const text = await resp.text();
+            const parsed = autoParseTextDataset(url.split('/').pop() || 'remote.xyz', text, 'url');
+            if (parsed.points.length === 0) { showToast('לא זוהו נקודות בקישור'); return; }
+            const l = { id: 'layer_url_' + Date.now(), name: url.split('/').pop() || 'קישור ישיר', color: '#06b6d4', visible: true, sourceType: 'url', points: parsed.points, polygons: [] };
+            state.layers.unshift(l); await saveAllLayers();
+            setSyncStatus('synced', 'נטען מקישור', l.name);
+            renderLayersList(); renderAllSpatial(); zoomToLayer(l);
+            document.getElementById('sync-drawer').classList.add('hidden');
+            showToast(`נטענו ${parsed.points.length} נקודות`);
+          } catch (_) { showToast('שגיאה בטעינה מהקישור (ייתכן חסימת CORS)'); }
+        });
+
+        document.getElementById('btn-toggle-paste').addEventListener('click', () => document.getElementById('paste-box').classList.toggle('hidden'));
+        document.getElementById('btn-paste-cancel').addEventListener('click', () => document.getElementById('paste-box').classList.add('hidden'));
+        document.getElementById('btn-paste-process').addEventListener('click', () => {
+          const txt = document.getElementById('paste-textarea').value.trim();
+          if (!txt) { showToast('הדבק שורות XYZ תחילה'); return; }
+          openImportModal('pasted_points.xyz', txt);
+        });
+
+        document.getElementById('btn-create-demo-here').addEventListener('click', async () => {
+          const e = state.userPos ? state.userPos.e : 190982;
+          const n = state.userPos ? state.userPos.n : 675958;
+          const demo = createDemoLayer(e, n, 'דוגמה - תל אביב');
+          state.layers.push(demo); await saveAllLayers();
+          renderLayersList(); renderAllSpatial(); zoomToLayer(demo);
+          document.getElementById('sync-drawer').classList.add('hidden');
+          showToast('נטענה שכבת דוגמה');
+        });
+
+        document.getElementById('btn-clear-cache').addEventListener('click', async () => {
+          state.layers = []; await saveAllLayers();
+          setSyncStatus('offline', 'מטמון נוקה', 'ללא שכבות');
+          renderLayersList(); renderAllSpatial();
+          showToast('המטמון המקומי נוקה');
+        });
+
+        document.getElementById('btn-export-csv').addEventListener('click', () => exportReport('csv'));
+        document.getElementById('btn-export-xyz').addEventListener('click', () => exportReport('xyz'));
+
+        // Map & side buttons
+        document.getElementById('gps-notice-close').addEventListener('click', () => document.getElementById('gps-notice').classList.add('hidden'));
+        document.getElementById('btn-gps-locate').addEventListener('click', () => { state.gpsFollow = true; updateGpsFollowBtn(); if (state.userPos) map.panTo([state.userPos.lat, state.userPos.lng], { animate: true }); startGPS(); });
+        document.getElementById('btn-basemap').addEventListener('click', () => document.getElementById('basemap-popup').classList.toggle('hidden'));
+        document.querySelectorAll('.basemap-opt').forEach(btn => btn.addEventListener('click', () => setBasemap(btn.dataset.basemap)));
+        document.getElementById('btn-manual-pin').addEventListener('click', () => toggleManualPinMode());
+        document.getElementById('manual-pin-cancel').addEventListener('click', () => toggleManualPinMode(false));
+        document.getElementById('btn-toggle-labels').addEventListener('click', (e) => {
+          state.showLabels = !state.showLabels;
+          e.currentTarget.classList.toggle('bg-blue-600', state.showLabels);
+          e.currentTarget.classList.toggle('text-white', state.showLabels);
+          renderAllSpatial();
+        });
+        document.getElementById('btn-fit-bounds').addEventListener('click', () => {
+          if (radiusCircle) map.fitBounds(radiusCircle.getBounds(), { padding: [30, 30] });
+          else { const v = state.layers.find(l => l.visible); if (v) zoomToLayer(v); }
+        });
+        document.getElementById('btn-open-layers').addEventListener('click', () => { renderLayersList(); document.getElementById('layers-modal').classList.remove('hidden'); });
+        document.getElementById('layers-close').addEventListener('click', () => document.getElementById('layers-modal').classList.add('hidden'));
+        document.getElementById('btn-layers-add-source').addEventListener('click', () => openSyncDrawer('drive'));
+
+        // Import modal
+        ['imp-close', 'imp-cancel'].forEach(id => document.getElementById(id).addEventListener('click', () => { document.getElementById('import-modal').classList.add('hidden'); state.pendingImport = null; }));
+        document.getElementById('imp-delimiter').addEventListener('change', updateImportPreview);
+        document.getElementById('imp-skip-header').addEventListener('change', updateImportPreview);
+        document.getElementById('imp-preset').addEventListener('change', (e) => { applyPresetToSelectors(e.target.value); updateImportPreview(); });
+        document.getElementById('btn-swap-xy').addEventListener('click', () => {
+          const sx = document.getElementById('col-x'), sy = document.getElementById('col-y');
+          const t = sx.value; sx.value = sy.value; sy.value = t; updateImportPreview();
+        });
+        document.getElementById('imp-confirm').addEventListener('click', confirmImport);
+
+        // Radius controls
+        const setRadius = (val) => {
+          state.radius = val === 'all' ? Infinity : Math.max(1, Number(val) || 50);
+          document.querySelectorAll('.radius-pill').forEach(p => {
+            const match = (p.dataset.radius === 'all' && !isFinite(state.radius)) || Number(p.dataset.radius) === state.radius;
+            p.classList.toggle('bg-blue-600', match); p.classList.toggle('text-white', match); p.classList.toggle('border-blue-700', match);
+          });
+          if (isFinite(state.radius)) {
+            document.getElementById('radius-slider').value = String(Math.min(1500, state.radius));
+            document.getElementById('radius-custom-input').value = String(state.radius);
+          }
+          updateRadiusCircle(); renderAllSpatial();
+        };
+        document.querySelectorAll('.radius-pill').forEach(btn => btn.addEventListener('click', () => setRadius(btn.dataset.radius)));
+        document.getElementById('radius-slider').addEventListener('input', (e) => setRadius(Number(e.target.value)));
+        document.getElementById('radius-custom-input').addEventListener('change', (e) => setRadius(Number(e.target.value)));
+        document.getElementById('btn-out-of-range-mode').addEventListener('click', (e) => {
+          state.outOfRangeMode = state.outOfRangeMode === 'dim' ? 'hide' : 'dim';
+          e.currentTarget.textContent = state.outOfRangeMode === 'dim' ? 'מצב: עמעם מחוץ לטווח' : 'מצב: הסתר מחוץ לטווח';
+          renderAllSpatial();
+        });
+
+        // Search, filters, sheet
+        document.getElementById('search-input').addEventListener('input', (e) => { state.searchQuery = e.target.value; state.renderLimit = 200; renderAllSpatial(); });
+        document.querySelectorAll('.filter-chip').forEach(chip => chip.addEventListener('click', () => {
+          state.filterType = chip.dataset.filter;
+          document.querySelectorAll('.filter-chip').forEach(c => {
+            c.className = 'filter-chip shrink-0 min-h-[32px] px-3 rounded-full text-xs font-bold ' + (c === chip ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700');
+          });
+          renderAllSpatial();
+        }));
+        document.getElementById('btn-sheet-cycle').addEventListener('click', () => setSheetSnap({ collapsed: 'half', half: 'expanded', expanded: 'collapsed' }[state.sheetSnap] || 'half'));
+        document.getElementById('radius-badge-btn').addEventListener('click', () => setSheetSnap(state.sheetSnap === 'collapsed' ? 'half' : 'expanded'));
+
+        // Target modal
+        document.getElementById('td-close').addEventListener('click', () => document.getElementById('target-modal').classList.add('hidden'));
+        document.getElementById('btn-enable-compass').addEventListener('click', async () => {
+          try {
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+              if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') { showToast('הרשאת מצפן נדחתה'); return; }
+            }
+            window.addEventListener('deviceorientationabsolute', (ev) => {
+              const h = typeof ev.webkitCompassHeading === 'number' ? ev.webkitCompassHeading : (typeof ev.alpha === 'number' ? (360 - ev.alpha) % 360 : null);
+              if (h !== null && isFinite(h)) state.deviceHeading = h;
+            }, true);
+            document.getElementById('btn-enable-compass').textContent = '🧭 מצפן חי פעיל';
+            showToast('מצפן חי הופעל');
+          } catch (_) { showToast('לא ניתן להפעיל מצפן במכשיר זה'); }
+        });
+        document.querySelectorAll('.td-status-btn').forEach(btn => btn.addEventListener('click', async () => {
+          if (!state.activeTarget) return;
+          const t = findTarget(state.activeTarget.kind, state.activeTarget.layerId, state.activeTarget.itemId);
+          if (!t) return;
+          t.item.status = btn.dataset.status; await saveAllLayers(); refreshTargetModal(); renderAllSpatial();
+        }));
+        document.getElementById('td-note').addEventListener('change', async (e) => {
+          if (!state.activeTarget) return;
+          const t = findTarget(state.activeTarget.kind, state.activeTarget.layerId, state.activeTarget.itemId);
+          if (!t) return;
+          t.item.note = e.target.value; await saveAllLayers(); showToast('הערת שטח נשמרה');
+        });
+        document.getElementById('td-copy-itm').addEventListener('click', () => {
+          copyTextFallback(`${document.getElementById('td-name').textContent},${document.getElementById('td-x').textContent},${document.getElementById('td-y').textContent},${document.getElementById('td-z').textContent}`);
+          showToast('קואורדינטות ITM הועתקו');
+        });
+
+        // Coordinate jump modal
+        document.getElementById('coord-readout').addEventListener('click', () => {
+          document.getElementById('coord-modal').classList.remove('hidden');
+          if (state.userPos) {
+            document.getElementById('coord-input-1').value = state.coordModalMode === 'ITM' ? state.userPos.e.toFixed(2) : state.userPos.lat.toFixed(6);
+            document.getElementById('coord-input-2').value = state.coordModalMode === 'ITM' ? state.userPos.n.toFixed(2) : state.userPos.lng.toFixed(6);
+          }
+        });
+        document.getElementById('coord-modal-close').addEventListener('click', () => document.getElementById('coord-modal').classList.add('hidden'));
+        const setCoordMode = (m) => {
+          state.coordModalMode = m;
+          const isItm = m === 'ITM';
+          document.getElementById('coord-mode-itm').className = isItm ? 'flex-1 min-h-[38px] rounded-xl bg-blue-600 text-white text-xs font-extrabold' : 'flex-1 min-h-[38px] rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold border border-slate-300 dark:border-slate-700';
+          document.getElementById('coord-mode-wgs').className = !isItm ? 'flex-1 min-h-[38px] rounded-xl bg-blue-600 text-white text-xs font-extrabold' : 'flex-1 min-h-[38px] rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold border border-slate-300 dark:border-slate-700';
+          document.getElementById('coord-label-1').textContent = isItm ? 'E (X)' : 'Lat';
+          document.getElementById('coord-label-2').textContent = isItm ? 'N (Y)' : 'Lon';
+        };
+        document.getElementById('coord-mode-itm').addEventListener('click', () => setCoordMode('ITM'));
+        document.getElementById('coord-mode-wgs').addEventListener('click', () => setCoordMode('WGS84'));
+        document.getElementById('coord-jump-btn').addEventListener('click', () => {
+          const v1 = Number(document.getElementById('coord-input-1').value), v2 = Number(document.getElementById('coord-input-2').value);
+          if (!isFinite(v1) || !isFinite(v2)) { showToast('הזן ערכים תקינים'); return; }
+          const w = state.coordModalMode === 'ITM' ? itmToWgs(v1, v2) : { lat: v1, lng: v2 };
+          setUserPosition(w.lat, w.lng, null, 'manual', true);
+          document.getElementById('coord-modal').classList.add('hidden');
+          showToast('מיקום מוצא עודכן ידנית');
+        });
+      }
+
+      async function boot() {
+        try {
+          initMap();
+          bindEvents();
+          setSheetSnap('half');
+
+          const saved = await loadAllLayers();
+          if (saved.length > 0) {
+            state.layers = saved;
+            setSyncStatus('offline', 'מטמון מקומי', saved[0].name);
+          } else {
+            state.layers = [createDemoLayer(190982, 675958, 'דוגמה - תל אביב')];
+            await saveAllLayers();
+            setSyncStatus('offline', 'נתוני דוגמה', 'דוגמה - תל אביב');
+          }
+
+          const initWgs = itmToWgs(190982, 675958);
+          setUserPosition(initWgs.lat, initWgs.lng, null, 'demo', true);
+          renderLayersList();
+          renderAllSpatial();
+          startGPS();
+
+          // Silent auto-sync from Google Drive on startup if configured & online
+          const driveUrl = safeGetItem(KEYS.DRIVE_URL, '').trim();
+          const autoSync = safeGetItem(KEYS.AUTO_SYNC, '1') !== '0';
+          if (driveUrl && autoSync && navigator.onLine) {
+            syncFromDrive('auto', null, true);
+          }
+        } catch (e) {
+          console.error('MEDVA v1.1 Boot Error:', e);
+        }
+      }
+
+      window.addEventListener('load', boot);
+    })();
+  </script>
+</body>
+</html>
